@@ -4436,9 +4436,36 @@ def qb_password_check(pw, stored):
     return hmac.compare_digest(got, key)
 
 
-def qb_webui(text):
+def qb_webui_layout(text, ver=""):
+    """Where this qBittorrent keeps its Web UI settings. Up to 5.2: [Preferences] WebUI\\Port=…
+    From 5.3 (settings migration 12): a [WebUI] section of its own, Port=… An unknown layout breaks setup, so a
+    file that has either one wins over the version number."""
+    t = text or ""
+    if re.search(r"^\[WebUI\]\s*$", t, re.M):
+        return "new"
+    if re.search(r"^WebUI\\", t, re.M):
+        return "old"
+    try:
+        v = tuple(int(x) for x in re.findall(r"\d+", ver or "")[:2])
+    except ValueError:
+        v = ()
+    return "new" if v >= (5, 3) else "old"
+
+
+def wu_get(text, key, layout):
+    return ini_get(text, "WebUI", key) if layout == "new" else ini_get(text, "Preferences", "WebUI\\" + key)
+
+
+def wu_set(text, values, layout):
+    if layout == "new":
+        return ini_set(text, "WebUI", values)
+    return ini_set(text, "Preferences", {"WebUI\\" + k: v for k, v in values.items()})
+
+
+def qb_webui(text, ver=""):
     """What qBittorrent.ini says about its Web UI, and the address SwarmScope should use to reach it."""
-    g = lambda k: ini_get(text, "Preferences", "WebUI\\" + k)
+    layout = qb_webui_layout(text, ver)
+    g = lambda k: wu_get(text, k, layout)
     port = g("Port") or ""
     port = int(port) if port.isdigit() else 8080
     addr = (g("Address") or "*").strip()
@@ -4449,7 +4476,7 @@ def qb_webui(text):
     return {"enabled": g("Enabled") == "true", "port": port, "address": addr,
             "bypass": g("LocalHostAuth") == "false", "login": bool(g("Password_PBKDF2")),
             "hash": g("Password_PBKDF2") or "", "user": g("Username") or "admin", "https": https,
-            "url": "%s://%s:%d" % ("https" if https else "http", host, port)}
+            "url": "%s://%s:%d" % ("https" if https else "http", host, port), "layout": layout}
 
 
 def port_free(port):
@@ -4627,7 +4654,7 @@ class QbSetup:
             return st
         t = self.target()
         text = load_text(t["ini"]) if t["exe"] else ""
-        wu = qb_webui(text)
+        wu = qb_webui(text, exe_version(t["exe"]))
         st.update({"exe": t["exe"], "version": exe_version(t["exe"]), "portable": t["portable"], "profile": t["profile"],
                    "ini": t["ini"], "ini_found": bool(text), "running": bool(t["running"]),
                    "webui": {k: wu[k] for k in ("enabled", "port", "address", "bypass", "login", "user", "https", "url")},
@@ -4762,7 +4789,7 @@ class QbSetup:
             raise QbError("qBittorrent isn't installed. Use Install, or Browse to show SwarmScope where it is.")
         ver = exe_version(t["exe"])
         text = load_text(t["ini"])
-        wu = qb_webui(text)
+        wu = qb_webui(text, ver)
         if pw and not wu["login"]:
             pw = ""  # nothing to check it against: a new password is made below
         if pw and not qb_password_check(pw, wu["hash"]):
@@ -4770,6 +4797,15 @@ class QbSetup:
                           "'I don't know it' to replace it.")
         if replace:
             pw = ""
+        e = self.e
+        if not replace and e.error is None and e.ticks > 0 and t["running"]:
+            # SwarmScope already talks to this qBittorrent: whatever its settings file looks like, nothing needs
+            # changing, and qBittorrent is never restarted for nothing.
+            self._say("SwarmScope is already connected to qBittorrent (%s). Nothing in qBittorrent needs to change."
+                      % getattr(e.src, "url", ""))
+            bound = self._bind_vpn(e.src) if want_vpn else ""
+            self._say("Done: connected to qBittorrent %s%s." % (ver, " · bound to %s" % bound if bound else ""), "")
+            return
         keep = wu["login"] and not replace and bool(pw or wu["bypass"])
         if wu["enabled"] and wu["login"] and not replace and not keep:
             raise QbError("qBittorrent's Web UI already has a password. Enter it, or tick 'I don't know it' to replace it.")
@@ -4821,7 +4857,7 @@ class QbSetup:
                     raise QbError("qBittorrent is still running. Quit it, then try again.")
             time.sleep(1.0)
             text = load_text(t["ini"])  # qBittorrent saves its settings as it quits
-            wu = dict(qb_webui(text), hash=wu["hash"]) if keep else qb_webui(text)
+            wu = dict(qb_webui(text, wu["layout"]), hash=wu["hash"]) if keep else qb_webui(text, wu["layout"])
         ini = t["ini"]
         os.makedirs(os.path.dirname(ini), exist_ok=True)
         if text:
@@ -4829,7 +4865,7 @@ class QbSetup:
             with open(bak, "w", encoding="utf-8", newline="") as fh:
                 fh.write(text)
             self._say("Backed up qBittorrent's settings to %s" % os.path.basename(bak))
-        vals, done = {"WebUI\\Enabled": "true"}, []
+        vals, done = {"Enabled": "true"}, []
         if wu["enabled"]:
             port = wu["port"]  # already in use by the user: keep address and port
         else:
@@ -4837,27 +4873,27 @@ class QbSetup:
             port = next((p for p in ports if p != self.e.args.port and port_free(p)), None)
             if not port:
                 raise QbError("Every port from 8080 to 8099 is taken, so qBittorrent's Web UI has nowhere to listen.")
-            vals["WebUI\\Port"] = str(port)
+            vals["Port"] = str(port)
             if wu["address"] in ("", "*", "0.0.0.0", "::"):
-                vals["WebUI\\Address"] = "127.0.0.1"  # was off: open it to this PC only
+                vals["Address"] = "127.0.0.1"  # was off: open it to this PC only
             done.append("turned on its Web UI on port %d" % port)
         user = wu["user"]
         if keep:
             done.append("kept its Web UI login")
         else:
-            if not ini_get(text, "Preferences", "WebUI\\Username"):
+            if not wu_get(text, "Username", wu["layout"]):
                 user = "swarmscope"
-                vals["WebUI\\Username"] = user
+                vals["Username"] = user
             pw = secrets.token_urlsafe(24)
-            vals["WebUI\\Password_PBKDF2"] = qb_password_hash(pw)
+            vals["Password_PBKDF2"] = qb_password_hash(pw)
             done.append("set a new random Web UI password for user %s" % user)
-        text = ini_set(text, "Preferences", vals)
+        text = wu_set(text, vals, wu["layout"])
         tmp = ini + ".swarmscope-tmp"
         with open(tmp, "w", encoding="utf-8", newline="") as fh:
             fh.write(text)
         os.replace(tmp, ini)
         self._say("Changed qBittorrent's settings: %s." % ", ".join(done))
-        wu = qb_webui(text)
+        wu = qb_webui(text, wu["layout"])
         url, user = wu["url"], (user if pw else "")
         self.e.use_qb(url, user, pw)  # so the dashboard never retries the old login against the new settings
         self._launch(t, text)
@@ -4912,9 +4948,10 @@ class QbSetup:
         """qBittorrent's Web UI is on with 'bypass for localhost': connect without a password."""
         t = self.target()
         text = load_text(t["ini"]) if t["exe"] else ""
-        if ini_get(text, "Preferences", "WebUI\\Enabled") != "true":
+        wu = qb_webui(text, exe_version(t["exe"]))
+        if not wu["enabled"]:
             return {"error": "qBittorrent's Web UI is off. Use Set it up for me."}
-        return self.e.plus.setup({"url": qb_webui(text)["url"], "user": "", "password": ""})
+        return self.e.plus.setup({"url": wu["url"], "user": "", "password": ""})
 
 
 # --------------------------------------------------------------------------- web server

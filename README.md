@@ -33,7 +33,7 @@ Everything happens on your own PC. There's no account, no cloud, no telemetry, a
 | You need | Notes |
 |---|---|
 | **Windows 10 or 11** (64-bit) | The kill switch, tray icon, encrypted password storage and Start with Windows use Windows features. |
-| **qBittorrent, latest version** | Don't have it? SwarmScope can install it for you, or get it from [qbittorrent.org](https://www.qbittorrent.org/download). Keep it up to date: SwarmScope talks to qBittorrent's Web UI, and it's tested on qBittorrent 5.2. |
+| **qBittorrent, latest version** | Don't have it? SwarmScope can install it for you, or get it from [qbittorrent.org](https://www.qbittorrent.org/download). Keep it up to date: SwarmScope talks to qBittorrent's Web UI, and it's tested on qBittorrent 5.2 and 5.3. |
 | **qBittorrent's Web UI turned on** | SwarmScope turns it on for you. See [Setup](#setup). |
 | **Microsoft Edge, Chrome or Brave** | For the dashboard's own window. Edge comes with Windows, so you already have it. |
 
