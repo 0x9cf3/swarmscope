@@ -1,13 +1,13 @@
 <div align="center">
 
-<img src="web/icon.png" width="96" alt="SwarmScope icon">
+<img src="web/icon.png" width="96" alt="Seed the World icon">
 
-# SwarmScope
+# Seed the World
 
-**A live security and swarm dashboard for qBittorrent.**
+**SEE the world you seed.** A live globe, passport and security dashboard for qBittorrent.
 
-See every peer on a 3D globe, catch fake and spying peers, prove your VPN isn't leaking,
-and stop your torrents the moment the VPN drops.
+See who you share with on a 3D globe, visit their city in Street View, collect a stamp from every country,
+and stop your torrents the moment your VPN drops.
 
 **Windows** · **one 16 MB exe, nothing to install** · **runs 100% on your PC** · **MIT licensed**
 
@@ -15,16 +15,17 @@ and stop your torrents the moment the VPN drops.
 
 </div>
 
-![SwarmScope world view](docs/world.png)
+![Seed the World globe view](docs/world.png)
 
-## Why SwarmScope
+## Why Seed the World
 
-qBittorrent is an excellent downloader, but it shows your peers as a plain table and leaves security up to you. SwarmScope sits beside it and adds what it's missing:
+qBittorrent is an excellent downloader, but it shows your peers as a plain table and leaves security up to you. Seed the World sits beside it and adds what it's missing:
 
 - **It protects you.** A kill switch stops every torrent within seconds if your VPN drops. A leak test proves your real IP isn't exposed. Peer Guard spots fake clients, peers lying about their progress, and the datacenter "watchers" that copyright-monitoring firms use, and bans them automatically if you want.
 - **It shows you what's actually happening.** Every peer on a live globe: who they are, where they are, what network they're on, how fast the connection is against the speed of light, and how much you're trading.
 - **It runs your torrents for you.** Health grades, a stall doctor, smart seeding, speed schedules, game mode, a disk-space guard and auto-sorting.
-- **It's fun to leave open.** 62 achievements with 290 tiers, weekly challenges and ranks, unlocked by the real swarm you connect to.
+- **It connects you with the world.** Watch how much of the globe you're sharing with right now, collect a passport stamp for every country, and go and see where people are in Street View.
+- **It's fun to leave open.** 68 achievements with 330 tiers, weekly challenges and ranks, unlocked by the real swarm you connect to.
 
 Everything happens on your own PC. There's no account, no cloud, no telemetry, and nothing to install.
 
@@ -33,19 +34,19 @@ Everything happens on your own PC. There's no account, no cloud, no telemetry, a
 | You need | Notes |
 |---|---|
 | **Windows 10 or 11** (64-bit) | The kill switch, tray icon, encrypted password storage and Start with Windows use Windows features. |
-| **qBittorrent, latest version** | Don't have it? SwarmScope can install it for you, or get it from [qbittorrent.org](https://www.qbittorrent.org/download). Keep it up to date: SwarmScope talks to qBittorrent's Web UI, and it's tested on qBittorrent 5.2 and 5.3. |
-| **qBittorrent's Web UI turned on** | SwarmScope turns it on for you. See [Setup](#setup). |
+| **qBittorrent, latest version** | Don't have it? Seed the World can install it for you, or get it from [qbittorrent.org](https://www.qbittorrent.org/download). Keep it up to date: Seed the World talks to qBittorrent's Web UI, and it's tested on qBittorrent 5.2 and 5.3. |
+| **qBittorrent's Web UI turned on** | Seed the World turns it on for you. See [Setup](#setup). |
 | **Microsoft Edge, Chrome or Brave** | For the dashboard's own window. Edge comes with Windows, so you already have it. |
 
-**You don't need Python.** `SwarmScope.exe` has everything built in. Python 3.12 or newer is only needed if you want to [run or build it from source](#build-from-source).
+**You don't need Python.** `SeedTheWorld.exe` has everything built in. Python 3.12 or newer is only needed if you want to [run or build it from source](#build-from-source).
 
 **Optional:**
-- **A VPN** for the kill switch and leak test. SwarmScope works with any VPN app (NordVPN, Mullvad, ProtonVPN and others) and doesn't need a login or an API key from it.
+- **A VPN** for the kill switch and leak test. Seed the World works with any VPN app (NordVPN, Mullvad, ProtonVPN and others) and doesn't need a login or an API key from it.
 - **An internet connection** for peer locations (looked up through ip-api.com). Run with `--no-geo` to turn that off.
 
 ## Download
 
-1. Download **`SwarmScope.exe`** from the [latest release](../../releases/latest).
+1. Download **`SeedTheWorld.exe`** from the [latest release](../../releases/latest).
 2. Double-click it.
 
 That's it: no installer and no Python needed. See [Setup](#setup) for the one setting qBittorrent needs.
@@ -58,20 +59,34 @@ That's it: no installer and no Python needed. See [Setup](#setup) for the one se
 
 - **Four views:** a 3D globe, a flat map, a radar and a swarm graph, with traffic arcs showing who's sending and who's receiving.
 - **Live terminal:** connects, disconnects, pings, reverse DNS names, bans and unlocks as they happen. Click an achievement to see its details, or a new country to fly there on the globe.
-- **Peer details:** click any peer for everything SwarmScope knows:
+- **Peer details:** click any peer for everything Seed the World knows:
   - **Identity:** client and version decoded from its peer ID, and a best guess at its operating system from its network fingerprint
   - **Location:** city, country, time zone, distance and bearing from you
   - **Network:** ISP, ASN, and whether it's a home, mobile, VPN or datacenter connection
   - **Physics:** ping, hop count, and how close the connection gets to the speed-of-light limit
   - **Transfer:** speeds, totals, their progress and how many of their pieces you need
+- **Open in Street View:** the yellow seedling in a peer's details opens Google Street View around their city, in your browser. An IP address only points to a city, never to a home. If Google has no photos there, **From above** shows the satellite map.
+- **Globe meter:** the share of the world's land you're sharing with right now. A country counts, and glows, while data moves there and for a minute after.
 - **Focus:** hover or click any country, client or network to highlight just those peers in every view.
+
+### 🛂 Passport and place of the day
+
+<img src="docs/passport.png" alt="Passport view">
+
+- **Passport:** a stamp for every country you've connected with, with who stamped it, when, and a button to go and see the place. Search it, or list the countries still missing.
+- **Place of the day:** one city you've shared with, picked every day. Go and see it before midnight to keep your days in a row going.
+
+### 🔎 Search and customize
+
+- **Search anything:** press `/` or `Ctrl+K` and type "ban list", "rules", an achievement, a country, a setting, an IP address or a torrent. Enter takes you there.
+- **Customize:** change the colours, size and font of almost everything under **Settings → Customize**, with a live preview. Text is kept readable whatever you choose, and `Ctrl+Shift+0` always brings the original look back.
 
 ### 🛡️ Security: kill switch and leak test
 
 <img src="docs/security.png" alt="Security view">
 
 - **Kill switch:** watches your VPN adapter and your public IP. If the VPN drops or your IP stops looking like a VPN, it stops every torrent within seconds. When the VPN has been healthy again for 15 seconds, it can restart them. It also sends a Windows notification either way.
-- **Boot guard:** arms the kill switch automatically every time SwarmScope starts.
+- **Boot guard:** arms the kill switch automatically every time Seed the World starts.
 - **Leak test:** checks your public IP, whether qBittorrent is bound to the VPN adapter, the address the swarm actually sees, and IPv6 exposure. It tells you exactly what to fix.
 - **Security grade (A–F):** a posture score covering encryption, binding, Web UI exposure and more, with a "fix these first" list.
 - **Port check:** tells you whether peers can reach you, and why not if they can't.
@@ -123,16 +138,17 @@ On top of the scores:
 - **Disk guard:** pauses downloads when free space runs low and resumes them when it's back.
 - **Auto-move:** sorts finished files by type (videos to one folder, disk images to another).
 - **Watch folder:** drop `.torrent` or magnet files in and they're added automatically.
-- **RSS rules:** manage qBittorrent's RSS feeds and download rules from SwarmScope.
+- **RSS rules:** manage qBittorrent's RSS feeds and download rules from Seed the World.
 - **Safety first:** nothing in Automate can start a torrent while the kill switch is tripped.
 
 ### 🏆 Achievements, challenges and stats
 
 <img src="docs/achievements.png" alt="Achievements view">
 
-- **62 achievements with 290 tiers** (Bronze to Diamond) across network, seeding, speed, downloads, world, security and physics, plus some hidden ones.
+- **68 achievements with 330 tiers** (Bronze to Diamond) across network, seeding, speed, downloads, world, security and physics, plus some hidden ones.
 - **Weekly challenges** worth bonus points, and **8 ranks** from *Script Kiddie* to *Legend*.
-- **Region unlocks** for every new country you connect to.
+- **Seed The World:** share with 5%, 10%, 15% … up to 75% of the globe at the same moment.
+- **Latest 10** and **everything you've received**, numbered in order and searchable by name, city, torrent or date.
 - **Seeder card:** a shareable image of your rank and stats.
 - **Stats:** a weekly report, history charts, lifetime totals and a detailed "stats for nerds" view.
 
@@ -142,28 +158,28 @@ On top of the scores:
 - **Setup wizard:** installs qBittorrent, turns on its Web UI with a random password, binds it to your VPN, or finds a portable copy. No settings to hunt for.
 - **Its own app window**, a **tray icon**, an optional **start with Windows** setting, and Windows notifications.
 - **5 themes:** Netrunner, Amber CRT, Ice, Synthwave and Mono. Optional sounds, and a bell that silences unlock pop-ups.
-- **Keyboard shortcuts:** `1`–`9` switch tabs, `G` `M` `R` `S` switch world views, `T` toggles the terminal, `Esc` closes panels.
+- **Keyboard shortcuts:** `/` searches, `1`–`9` switch tabs, `V` opens the passport, `G` `M` `R` `S` switch world views, `T` toggles the terminal, `Esc` closes panels.
 
 ## Setup
 
-**Start `SwarmScope.exe`.** If it can't reach qBittorrent, it shows a setup screen that does the work for you:
+**Start `SeedTheWorld.exe`.** If it can't reach qBittorrent, it shows a setup screen that does the work for you:
 
 | Choice | What it does |
 |---|---|
 | **⬇ Install it for me** | Installs the latest qBittorrent with Windows' own installer (winget), then sets it up. Windows asks for permission once. Without winget, it opens qBittorrent's download page and carries on when the install is done. |
-| **⚙ Set it up for me** | If the Web UI is already on, SwarmScope just uses it: no restart, and your login stays as it is (if it needs a password, type it once; it's checked on your PC and stored encrypted). If the Web UI is off, it turns it on for this PC only (`127.0.0.1`), keeps any login you already have or makes a strong random password, backs up qBittorrent's settings first and restarts qBittorrent once. Forgot your password? Tick **I don't know it** to replace it. It can also bind qBittorrent to your VPN adapter. Your torrents aren't touched. |
-| **📂 Browse…** | For qBittorrent in a folder of its own or a portable copy: pick its `qbittorrent.exe` and SwarmScope uses that one. |
+| **⚙ Set it up for me** | If the Web UI is already on, Seed the World just uses it: no restart, and your login stays as it is (if it needs a password, type it once; it's checked on your PC and stored encrypted). If the Web UI is off, it turns it on for this PC only (`127.0.0.1`), keeps any login you already have or makes a strong random password, backs up qBittorrent's settings first and restarts qBittorrent once. Forgot your password? Tick **I don't know it** to replace it. It can also bind qBittorrent to your VPN adapter. Your torrents aren't touched. |
+| **📂 Browse…** | For qBittorrent in a folder of its own or a portable copy: pick its `qbittorrent.exe` and Seed the World uses that one. |
 | **🔌 It's already set up** | Connect with the Web UI address and login you already use. |
 
 If qBittorrent is set up but closed, the screen shows a **Start qBittorrent** button instead. The same screen is in **Settings → qBittorrent connection** whenever you want to run it again.
 
-The first time qBittorrent starts, it shows its legal notice. Read it and click **I Agree**: SwarmScope never clicks it for you.
+The first time qBittorrent starts, it shows its legal notice. Read it and click **I Agree**: Seed the World never clicks it for you.
 
-A globe icon sits in the system tray (Windows 11 may hide it under the **^** arrow). Right-click it to **open the dashboard**, turn **Start with Windows** on or off, or **quit**. Closing the dashboard window doesn't stop SwarmScope; the kill switch and Guard keep running in the tray.
+A globe icon sits in the system tray (Windows 11 may hide it under the **^** arrow). Right-click it to **open the dashboard**, turn **Start with Windows** on or off, or **quit**. Closing the dashboard window doesn't stop Seed the World; the kill switch and Guard keep running in the tray.
 
 **Recommended:** turn on the kill switch in **Security**, then run the leak test. It confirms qBittorrent only talks through your VPN.
 
-**Just want to look around?** Run `SwarmScope.exe --demo` for a simulated swarm. No qBittorrent needed.
+**Just want to look around?** Run `SeedTheWorld.exe --demo` for a simulated swarm. No qBittorrent needed.
 
 <details>
 <summary><b>Prefer to set up qBittorrent by hand?</b></summary>
@@ -171,8 +187,8 @@ A globe icon sits in the system tray (Windows 11 may hide it under the **^** arr
 1. In qBittorrent, open **Tools → Options → Web UI**.
 2. Tick **Web User Interface (Remote control)**.
 3. Set **IP address** to `127.0.0.1`, so nothing else on your network can reach it.
-4. Set a username and password. qBittorrent 5 won't start its Web UI without them. If you also tick **Bypass authentication for clients on localhost**, SwarmScope won't need them.
-5. In SwarmScope, choose **It's already set up** and enter the address (`http://127.0.0.1:8080` by default) and the login.
+4. Set a username and password. qBittorrent 5 won't start its Web UI without them. If you also tick **Bypass authentication for clients on localhost**, Seed the World won't need them.
+5. In Seed the World, choose **It's already set up** and enter the address (`http://127.0.0.1:8080` by default) and the login.
 6. Optional: bind qBittorrent to your VPN under **Options → Advanced → Network interface** (NordLynx for NordVPN).
 
 </details>
@@ -191,22 +207,27 @@ A globe icon sits in the system tray (Windows 11 may hide it under the **^** arr
 | `--browser` | Open in a normal browser tab instead of its own window |
 | `--no-browser` | Don't open the dashboard at startup |
 
+### Coming from SwarmScope?
+
+Seed the World is the new name of SwarmScope. Quit SwarmScope from its tray icon, then start Seed the World: your achievements, countries, bans, rules and settings are all still there. The first start saves a copy of them in `backup-before-3.0`.
+
 ## Privacy and security
 
-SwarmScope is a security tool, so here is exactly what it does with your data:
+Seed the World is a security tool, so here is exactly what it does with your data:
 
 - **The dashboard only listens on your own PC** (`127.0.0.1`). Every action that changes something needs a special header and a same-site request, so a website open in your browser can't ban peers or switch off your kill switch.
-- **Locations come from [ip-api.com](https://ip-api.com).** Peer IP addresses are sent there in batches and cached for 30 days. Your own public IP is checked there too: every 5 minutes, or every 20 seconds while the kill switch is armed. That's how SwarmScope knows your VPN is up. The free service uses plain HTTP and is for non-commercial use. `--no-geo` turns all of this off, at the cost of city, ISP and VPN detection.
+- **Locations come from [ip-api.com](https://ip-api.com).** Peer IP addresses are sent there in batches and cached for 30 days. Your own public IP is checked there too: every 5 minutes, or every 20 seconds while the kill switch is armed. That's how Seed the World knows your VPN is up. The free service uses plain HTTP and is for non-commercial use. `--no-geo` turns all of this off, at the cost of city, ISP and VPN detection.
+- **Street View and satellite maps** open Google Maps in your browser. Google gets that city's coordinates only when you click, never the IP address.
 - **Phone alerts** go only to the services you set up yourself.
-- **Your data stays local** in `%LOCALAPPDATA%\SwarmScope`. Alert tokens and your qBittorrent password are encrypted with Windows DPAPI, so they're useless on another PC.
-- **Pings and names:** SwarmScope pings the peers you're already connected to (`--no-ping` turns that off) and looks up their reverse DNS names through your normal DNS server.
-- **The setup screen** only goes online when you click **Install it for me**: winget downloads qBittorrent's official installer and checks its hash. **Set it up for me** edits qBittorrent's settings file on your PC, after saving a backup next to it (`qBittorrent.ini.before-swarmscope-….bak`).
+- **Your data stays local** in `%LOCALAPPDATA%\SwarmScope` (the app's old name, kept so nothing gets lost). Alert tokens and your qBittorrent password are encrypted with Windows DPAPI, so they're useless on another PC.
+- **Pings and names:** Seed the World pings the peers you're already connected to (`--no-ping` turns that off) and looks up their reverse DNS names through your normal DNS server.
+- **The setup screen** only goes online when you click **Install it for me**: winget downloads qBittorrent's official installer and checks its hash. **Set it up for me** edits qBittorrent's settings file on your PC, after saving a backup next to it (`qBittorrent.ini.before-seedtheworld-….bak`).
 - **No telemetry, no accounts, no update checks.**
 
 ## FAQ
 
-**Does SwarmScope download anything?**
-No. It's a dashboard. qBittorrent does the downloading; SwarmScope watches, protects and automates it.
+**Does Seed the World download anything?**
+No. It's a dashboard. qBittorrent does the downloading; Seed the World watches, protects and automates it.
 
 **Does it work with Transmission, Deluge or other clients?**
 Not yet. It's built so that other clients can be added; Transmission is planned next.
@@ -215,7 +236,7 @@ Not yet. It's built so that other clients can be added; Transmission is planned 
 No. It asks qBittorrent for updates once a second, which is the same thing qBittorrent's own Web UI does.
 
 **What happens if I close the window?**
-SwarmScope keeps running in the tray, with the kill switch and Guard active. Quit from the tray icon to stop it.
+Seed the World keeps running in the tray, with the kill switch and Guard active. Quit from the tray icon to stop it.
 
 **Is the threat score always right?**
 No. It's a set of heuristics. A stalled seedbox can look like a watcher, for example. That's why every score shows its reasons and rules are off until you turn them on.
@@ -229,16 +250,16 @@ You need Python 3.12 or newer. The app itself uses only Python's standard librar
 
 ```powershell
 # run from source (no packages needed)
-python swarmscope.py
-python swarmscope.py --demo
+python seedtheworld.py
+python seedtheworld.py --demo
 
-# build SwarmScope.exe (sets up its own build environment the first time)
+# build SeedTheWorld.exe (sets up its own build environment the first time)
 .\build_exe.cmd
 ```
 
-`build_exe.cmd` creates `.buildenv` with PyInstaller, pystray and Pillow, draws the icon with `tools/make_icon.py`, and writes `dist\SwarmScope.exe`.
+`build_exe.cmd` creates `.buildenv` with PyInstaller, pystray and Pillow, draws the icon with `tools/make_icon.py`, and writes `dist\SeedTheWorld.exe`.
 
-**How it's built:** `swarmscope.py` polls qBittorrent's Web API once a second, enriches every peer (location, reverse DNS, ping, client fingerprint, threat score) and serves the dashboard from `web/`: plain HTML, CSS and JavaScript with no frameworks and no build step. The world map comes from [Natural Earth](https://www.naturalearthdata.com/) (public domain) through `tools/build_world.py`.
+**How it's built:** `seedtheworld.py` polls qBittorrent's Web API once a second, enriches every peer (location, reverse DNS, ping, client fingerprint, threat score) and serves the dashboard from `web/`: plain HTML, CSS and JavaScript with no frameworks and no build step. The world map comes from [Natural Earth](https://www.naturalearthdata.com/) (public domain) through `tools/build_world.py`.
 
 ## Roadmap
 
@@ -250,10 +271,10 @@ python swarmscope.py --demo
 
 ## Support
 
-SwarmScope is free and always will be. If it's useful to you, you can buy me a coffee:
+Seed the World is free and always will be. If it's useful to you, you can buy me a coffee:
 
 [![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/petevegas)
 
 ## License
 
-[MIT](LICENSE). SwarmScope isn't affiliated with qBittorrent.
+[MIT](LICENSE). Seed the World isn't affiliated with qBittorrent.
