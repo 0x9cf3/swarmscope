@@ -211,6 +211,12 @@ python swarmscope.py --demo
 - French translation
 - Read-only phone view on your home network
 
+## Support
+
+SwarmScope is free and always will be. If it's useful to you, you can buy me a coffee:
+
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/petevegas)
+
 ## License
 
 [MIT](LICENSE). SwarmScope isn't affiliated with qBittorrent.
