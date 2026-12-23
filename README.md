@@ -11,7 +11,7 @@ and stop your torrents the moment the VPN drops.
 
 **Windows** · **one 16 MB exe, nothing to install** · **runs 100% on your PC** · **MIT licensed**
 
-[Download](#download) · [Features](#features) · [Setup](#setup) · [Privacy](#privacy-and-security) · [FAQ](#faq)
+[Prerequisites](#prerequisites) · [Download](#download) · [Features](#features) · [Setup](#setup) · [Privacy](#privacy-and-security) · [FAQ](#faq)
 
 </div>
 
@@ -27,6 +27,21 @@ qBittorrent is an excellent downloader, but it shows your peers as a plain table
 - **It's fun to leave open.** 62 achievements with 290 tiers, weekly challenges and ranks, unlocked by the real swarm you connect to.
 
 Everything happens on your own PC. There's no account, no cloud, no telemetry, and nothing to install.
+
+## Prerequisites
+
+| You need | Notes |
+|---|---|
+| **Windows 10 or 11** (64-bit) | The kill switch, tray icon, encrypted password storage and Start with Windows use Windows features. |
+| **qBittorrent, latest version** | Get it from [qbittorrent.org](https://www.qbittorrent.org/download). SwarmScope talks to qBittorrent's Web UI, so keep qBittorrent up to date. It's tested on qBittorrent 5.2. |
+| **qBittorrent's Web UI turned on** | One setting, covered in [Setup](#setup). |
+| **Microsoft Edge, Chrome or Brave** | For the dashboard's own window. Edge comes with Windows, so you already have it. |
+
+**You don't need Python.** `SwarmScope.exe` has everything built in. Python 3.12 or newer is only needed if you want to [run or build it from source](#build-from-source).
+
+**Optional:**
+- **A VPN** for the kill switch and leak test. SwarmScope works with any VPN app (NordVPN, Mullvad, ProtonVPN and others) and doesn't need a login or an API key from it.
+- **An internet connection** for peer locations (looked up through ip-api.com). Run with `--no-geo` to turn that off.
 
 ## Download
 
