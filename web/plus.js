@@ -1,4 +1,4 @@
-// SwarmScope Plus: Guard, Torrents, Automate and Settings tabs, privacy checks on Security, weekly challenges,
+// Plus: Guard, Torrents, Automate and Settings tabs, privacy checks on Security, weekly challenges,
 // and history. Loaded after the main script and uses its helpers ($, esc, fmtB, setView, openPeer…).
 "use strict";
 const PX = { guard: null, privacy: null, torrents: null, automate: null, insight: null, settings: null };
@@ -11,7 +11,7 @@ async function ppost(d) {
   try {
     const r = await fetch("/api/plus", { method: "POST", headers: { "Content-Type": "application/json", "X-SwarmScope": "1" }, body: JSON.stringify(d) });
     return await r.json();
-  } catch (e) { return { error: "SwarmScope didn't answer" }; }
+  } catch (e) { return { error: "Seed the World didn't answer" }; }
 }
 function pnote(title, msg) { toast({ k: "note", t: Date.now() / 1000, title, msg }); }
 const editing = (el) => { const a = document.activeElement; return a && el.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName); };
@@ -26,7 +26,7 @@ const durName = (s) => (DUR.find((d) => d[0] === s) || [0, s ? fmtDur(s) : "fore
 // ------------------------------------------------------------------ view routing and polling
 function plusView(v) {
   clearInterval(pxTimer); pxTimer = null;
-  const job = { 6: loadPriv, 7: loadChal, 8: loadIns, 9: loadGuard, 10: loadTor, 11: loadAuto, 12: loadSettings }[v];
+  const job = { 6: loadPriv, 7: loadChal, 8: loadIns, 9: loadGuard, 10: loadTor, 11: loadAuto, 12: loadSettings, 13: window.loadPass }[v];
   if (!job) return;
   job(); pxTimer = setInterval(job, v === 8 || v === 12 ? 8000 : 3000);
 }
@@ -67,7 +67,7 @@ function renderGuard() {
     ${d.top.map((p) => `<div class="xthreat"><div>${tsBadge(p.ts)} <span class="l-ip" data-h="${esc(p.h)}" data-k="${esc(p.k)}">${esc(p.ip)}:${p.port}</span> <span class="l-w">${esc(p.cl)}</span> <span class="l-d">${esc(p.cc)} · ${esc(p.isp || "")}</span>
       <div style="font-size:11px">${p.why.map((w) => `<div class="l-y">• ${esc(w)}</div>`).join("")}</div></div><div><button class="btn red" data-gban="${esc(p.h)}|${esc(p.k)}">BAN</button></div></div>`).join("") || `<div class="l-g">✔ Nobody connected scores above 0.</div>`}</div>
   <div class="card"><h4>◆ BAN LIST<span class="r"><span class="l-d">${d.nbans} banned</span></span></h4>
-    <p class="sub">Everyone SwarmScope banned, why, and until when. Temporary bans lift themselves. Notes are yours.</p>
+    <p class="sub">Everyone Seed the World banned, why, and until when. Temporary bans lift themselves. Notes are yours.</p>
     <div class="toolbar"><input id="gBanQ" placeholder="search ip, reason, client, note…" value="${esc(gBanQ)}"><button class="btn" data-gexport>⤓ EXPORT</button>
       ${bans.length ? `<button class="btn red" data-gunall>UNBAN ${q ? "THESE " : "ALL "}${bans.length}</button>` : ""}</div>
     <div class="twrap" style="max-height:420px"><table class="pt"><thead><tr><th>IP</th><th>WHEN</th><th>UNTIL</th><th>WHY</th><th>BY</th><th>CLIENT</th><th>NOTE</th><th></th></tr></thead><tbody>
@@ -123,7 +123,7 @@ $("v9").addEventListener("click", async (e) => {
   const ub = at("data-gunban"); if (ub) { await ppost({ action: "unban", ips: [ub.dataset.gunban] }); return loadGuard(); }
   if (at("data-gunall")) { const q = gBanQ.toLowerCase(); const ips = d.bans.filter((b) => !q || [b.ip, b.reason, b.cl, b.cc, b.isp, b.note, b.src].join(" ").toLowerCase().includes(q)).map((b) => b.ip);
     if (!confirm(`Unban ${ips.length} address(es)? qBittorrent will accept connections from them again.`)) return; const r = await ppost({ action: "unban", ips }); pnote("BAN LIST", `Unbanned ${r.n || 0}.`); return loadGuard(); }
-  if (at("data-gexport")) { const txt = d.bans.map((b) => `${b.ip}\t${b.reason || ""}\t${b.note || ""}`).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain" })); a.download = "swarmscope-bans.txt"; a.click(); return; }
+  if (at("data-gexport")) { const txt = d.bans.map((b) => `${b.ip}\t${b.reason || ""}\t${b.note || ""}`).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain" })); a.download = "seed-the-world-bans.txt"; a.click(); return; }
   if (at("data-gimport")) { const r = await ppost({ action: "import", text: $("gImport").value, note: $("gImportNote").value }); pnote("BAN LIST", r.error || `Banned ${r.n} address(es).`); return loadGuard(); }
   const bd = at("data-bldel"); if (bd) { const subs = d.bl.subs.filter((x, i) => i !== +bd.dataset.bldel); await ppost({ action: "bl", subs, auto_ban: d.bl.auto_ban }); return loadGuard(); }
   if (at("data-bladd")) { const url = $("blUrl").value.trim(); if (!/^https?:\/\//i.test(url)) return pnote("BLOCKLIST", "Enter an http(s) address."); await ppost({ action: "bl", subs: d.bl.subs.concat([{ url, name: $("blName").value.trim(), on: true }]), auto_ban: d.bl.auto_ban }); pnote("BLOCKLIST", "Downloading it in the background."); setTimeout(loadGuard, 2500); return loadGuard(); }
@@ -174,7 +174,7 @@ function renderPriv() {
     <p class="sub">Checks the address peers actually see against your VPN, whether qBittorrent is locked to the VPN adapter, IPv6 exposure and the kill switch.</p>
     ${L ? `${leakHead(L)}
       ${L.steps.map((s) => `<div class="chk"><div><span class="st ${s.status}">${ST[s.status]}</span></div><div><div class="t">${esc(s.name)}</div><div class="d">${esc(s.detail)}</div></div></div>`).join("")}` : `<div class="l-d" style="font-size:11.5px">Not run yet this session.</div>`}
-    ${sw("bootg", d.boot_guard, "Boot guard: arm the kill switch every time SwarmScope starts", "So torrents can't run unprotected after a reboot.")}</div>
+    ${sw("bootg", d.boot_guard, "Boot guard: arm the kill switch every time Seed the World starts", "So torrents can't run unprotected after a reboot.")}</div>
   <div class="card"><h4>◆ PORT CHECK<span class="r"><span class="st ${P.status}">${ST[P.status]}</span></span></h4>
     <p class="sub">${esc(P.msg)}</p><div class="kv"><div>listening port</div><div>${P.port || "?"}</div><div>UPnP</div><div>${P.upnp ? "on" : "off"}</div><div>qBittorrent says</div><div>${esc(P.qb_status || "?")}</div><div>connected to you</div><div>${P.incoming} peers</div></div>
     ${P.fixes.length ? `<div class="note">${P.fixes.map((f) => "→ " + esc(f)).join("<br>")}</div>` : ""}</div>
@@ -195,7 +195,7 @@ $("v6").addEventListener("click", async (e) => {
 
 // ------------------------------------------------------------------ TORRENTS
 async function loadTor() { const d = await pget("torrents"); if (!d || view !== 10) return; PX.torrents = d; renderTor(); }
-const GCOL = { A: "var(--g)", B: "#9dff3d", C: "var(--yellow)", D: "var(--orange)", F: "var(--pink)", "?": "#6f8790" };
+const GCOL = { A: "var(--g)", B: "color-mix(in srgb, var(--g) 55%, var(--yellow))", C: "var(--yellow)", D: "var(--orange)", F: "var(--pink)", "?": "#6f8790" }, GINK = { A: "var(--ong)", B: "var(--ong)", C: "var(--ony)", D: "var(--ono)", F: "var(--onp)", "?": "#031018" };
 function renderTor() {
   const d = PX.torrents, el = $("v10"), sc = el.scrollTop, T_ = d.torrents;
   const cnt = (g) => T_.filter((t) => t.grade === g).length, issues = T_.reduce((a, t) => a + t.issues.length, 0), lastN = T_.filter((t) => t.last).length;
@@ -204,7 +204,7 @@ function renderTor() {
     <div class="gs"${TT("Problems", "Things the stall doctor found that slow or stop a download.")}><b style="color:${issues ? "var(--yellow)" : "var(--g)"}">${issues}</b><span>PROBLEMS</span></div>
     <div class="gs"${TT("Last seeder", "Torrents where you're the only complete copy while others are downloading. If you stop, they can't finish.")}><b style="color:${lastN ? "var(--pink)" : "var(--g)"}">${lastN}</b><span>YOU'RE THE LAST SEED</span></div></div>
   ${T_.map((t) => `<div class="tcard${tOpen.has(t.h) ? " open" : ""}" data-th="${esc(t.h)}">
-    <div class="thead"><span class="xgrade" style="background:${GCOL[t.grade]}"${TT("Grade " + t.grade, t.gwhy)}>${t.grade}</span>
+    <div class="thead"><span class="xgrade" style="background:${GCOL[t.grade]};color:${GINK[t.grade]}"${TT("Grade " + t.grade, t.gwhy)}>${t.grade}</span>
       <div style="min-width:0;flex:1"><div class="tn">${esc(t.name)}${t.private ? ' <span class="xrc">PRIVATE</span>' : ""}${t.last ? ' <span class="xrc red">LAST SEED</span>' : t.rare ? ' <span class="xrc yel">RARE</span>' : ""}</div>
         <div class="xtm"><span class="mini"><i style="width:${t.pg * 100}%;background:${t.pg >= 1 ? "var(--yellow)" : "var(--cyan)"}"></i></span>${(t.pg * 100).toFixed(1)}% of ${fmtB(t.size)} · ${esc(t.state)} · ${t.seeds} seed${t.seeds === 1 ? "" : "s"} / ${t.leech} downloading in swarm${t.avail != null ? ` · ${(+t.avail).toFixed(2)} copies` : ""} · ratio ${t.ratio != null ? (+t.ratio).toFixed(2) : "—"}${t.seed_t ? ` · seeded ${fmtDur(t.seed_t)}` : ""}</div></div>
       <div class="r">${t.dl ? `<span class="dn">↓ ${fmtR(t.dl)}</span> ` : ""}${t.ul ? `<span class="up">↑ ${fmtR(t.ul)}</span>` : ""}</div></div>
@@ -233,14 +233,14 @@ function renderAuto() {
   const d = PX.automate, c = d.cfg, el = $("v11"), sc = el.scrollTop;
   const num = (sec, k, v, w = 70, step = "any") => `<input type="number" step="${step}" min="0" data-sec="${sec}" data-k="${k}" value="${esc(v)}" style="width:${w}px">`;
   const rssRules = Object.entries(d.rss || {});
-  el.innerHTML = `<h3 class="sect" style="margin-top:0">AUTOMATE // set it and forget it</h3><p class="sd">Each card runs on its own once switched on. Changes apply after SAVE. Everything SwarmScope does is listed in the log at the bottom.</p>
+  el.innerHTML = `<h3 class="sect" style="margin-top:0">AUTOMATE // set it and forget it</h3><p class="sd">Each card runs on its own once switched on. Changes apply after SAVE. Everything Seed the World does is listed in the log at the bottom.</p>
   <div class="sg2">
   <div class="card" data-card="seed"><h4>◆ SMART SEEDING<span class="r"><button class="btn yel" data-save="seed">SAVE</button></span></h4>
     ${sw("seed.on", c.seed.on, "Stop finished torrents once they've given back enough", "Except rare ones: those keep seeding. Private torrents follow the card on the right.")}
     <div class="frow">stop at ratio ${num("seed", "ratio", c.seed.ratio)} · keep seeding if the swarm has ${num("seed", "rare", c.seed.rare, 60, 1)} seeds or fewer · and only after ${num("seed", "min_h", c.seed.min_h, 60)} h seeding</div>
     <div class="l-d sl" style="margin-top:8px">WITH THESE SETTINGS, RIGHT NOW</div>${d.would_stop.map((x) => `<div style="font-size:11.5px">${x.keep ? `<span class="l-g">keep</span>` : `<span class="l-y">stop</span>`} ${esc(x.name)} <span class="l-d">· ratio ${(+x.ratio).toFixed(2)} · ${x.seeds} seed${x.seeds === 1 ? "" : "s"}${x.keep ? " (rare: keeps seeding)" : ""}</span></div>`).join("") || `<div class="l-d" style="font-size:11.5px">Nothing would be stopped.</div>`}</div>
   <div class="card" data-card="pt"><h4>◆ PRIVATE TRACKERS · HIT-AND-RUN GUARD<span class="r"><button class="btn yel" data-save="pt">SAVE</button></span></h4>
-    ${sw("pt.on", c.pt.on, "Protect my ratio on private trackers", "If a private torrent is stopped before its goal, SwarmScope warns you and can start it again.")}
+    ${sw("pt.on", c.pt.on, "Protect my ratio on private trackers", "If a private torrent is stopped before its goal, Seed the World warns you and can start it again.")}
     <div class="frow">goal: seed ${num("pt", "min_h", c.pt.min_h, 60)} hours or reach ratio ${num("pt", "ratio", c.pt.ratio, 60)}</div>
     ${sw("pt.restart", c.pt.restart, "Restart it automatically", "Otherwise only a warning.")}</div>
   <div class="card" data-card="sched"><h4>◆ SPEED SCHEDULER<span class="r"><button class="btn yel" data-save="sched">SAVE</button></span></h4>
@@ -323,7 +323,7 @@ function seederCard() {
   g.strokeStyle = "rgba(61,255,158,.08)"; for (let x = 0; x < 1200; x += 40) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 630); g.stroke(); } for (let y = 0; y < 630; y += 40) { g.beginPath(); g.moveTo(0, y); g.lineTo(1200, y); g.stroke(); }
   g.strokeStyle = "#3dff9e"; g.lineWidth = 3; g.strokeRect(24, 24, 1152, 582);
   const F = (w, px) => `${w} ${px}px ${getComputedStyle(document.body).getPropertyValue("--mono") || "monospace"}`;
-  g.fillStyle = "#3dff9e"; g.font = F(800, 26); g.fillText("◆ SWARMSCOPE // SEEDER CARD", 60, 86);
+  g.fillStyle = "#3dff9e"; g.font = F(800, 26); g.fillText("◆ SEED THE WORLD // SEEDER CARD", 60, 86);
   g.fillStyle = "#ffd23f"; g.font = F(900, 74); g.fillText(r.name.toUpperCase(), 60, 190);
   g.fillStyle = "#cfe8ef"; g.font = F(600, 26); g.fillText(`RANK ${r.level} / ${a.ranks.length} · ${fmtN(r.points)} POINTS`, 60, 236);
   const stats = [[s.unlocked + " / " + s.total, "TIERS UNLOCKED"], [s.regions + "", "COUNTRIES REACHED"], [fmtN(s.unique), "UNIQUE PEERS"], [fmtB(tr.sul || 0), "UPLOADED THIS SESSION"]];
@@ -334,8 +334,8 @@ function seederCard() {
   top.forEach((f, i) => { const t = f.tiers[f.got - 1], x = 60 + i * 280, y = 470; g.fillStyle = COL[t.level]; g.beginPath(); g.arc(x + 22, y + 10, 22, 0, 7); g.fill();
     g.fillStyle = "#001a0d"; g.font = F(900, 18); g.fillText(t.name[0], x + 15, y + 17); g.fillStyle = "#ffffff"; g.font = F(800, 20); let nm = f.name; while (nm.length > 3 && g.measureText(nm).width > 205) nm = nm.slice(0, -2) + "…"; if (nm !== f.name) nm = nm.replace(/…+$/, "…"); g.fillText(nm, x + 56, y + 6); g.fillStyle = COL[t.level]; g.font = F(700, 15); g.fillText(t.name.toUpperCase(), x + 56, y + 28); });
   g.fillStyle = "#5d7f8e"; g.font = F(600, 16); g.fillText("generated " + fmtDT(Date.now() / 1000).slice(0, 10) + (S && S.demo ? " · demo data" : ""), 60, 580);
-  const link = document.createElement("a"); link.download = "swarmscope-seeder-card.png"; link.href = c.toDataURL("image/png"); link.click();
-  pnote("SEEDER CARD", "Saved swarmscope-seeder-card.png to your downloads.");
+  const link = document.createElement("a"); link.download = "seed-the-world-card.png"; link.href = c.toDataURL("image/png"); link.click();
+  pnote("SEEDER CARD", "Saved seed-the-world-card.png to your downloads.");
 }
 
 // ------------------------------------------------------------------ STATS: history and weekly report
@@ -356,7 +356,7 @@ function buildIns() {
 
 // ------------------------------------------------------------------ SETTINGS
 const THEMES = [["netrunner", "Netrunner", "#3dff9e"], ["amber", "Amber CRT", "#ffb000"], ["ice", "Ice", "#5ad1ff"], ["synth", "Synthwave", "#ff5ecf"], ["mono", "Mono", "#e6e6e6"]];
-function applyTheme() { document.documentElement.dataset.theme = localStorage.getItem("ss.theme") || "netrunner"; }
+function applyTheme() { document.documentElement.dataset.theme = localStorage.getItem("ss.theme") || "netrunner"; applyLook(); }
 applyTheme();
 async function loadSettings() { const d = await pget("settings"); if (!d || view !== 12) return; PX.settings = d; if (!editing($("v12"))) renderSettings(); }
 function renderSettings() {
@@ -364,9 +364,9 @@ function renderSettings() {
   const snd = localStorage.getItem("ss.sound") === "1", vol = +(localStorage.getItem("ss.vol") || 0.4);
   const wzOpen = !!el.querySelector("details.wzdet[open]");
   const EV = [["ks", "Kill switch trips or the VPN drops"], ["leak", "Leak test fails"], ["threat", "A threat (score 60+) is banned"], ["ban", "You ban someone by hand"], ["done", "A download finishes or the disk is nearly full"], ["ach", "An achievement unlocks"]];
-  el.innerHTML = `<h3 class="sect" style="margin-top:0">SETTINGS</h3><div class="sg2">
+  el.innerHTML = `<h3 class="sect" style="margin-top:0">SETTINGS</h3>${lookHTML()}<div class="sg2" style="margin-top:12px">
   <div class="card"><h4>◆ THEME</h4><div class="themes">${THEMES.map(([k, n, c]) => `<button class="xth${k === cur ? " on" : ""}" data-thm="${k}"><i style="background:${c}"></i>${n}</button>`).join("")}</div>
-    <p class="sub" style="margin-top:8px">Changes the accent colours. Red still means danger and green still means safe in every theme.</p></div>
+    <p class="sub" style="margin-top:8px">Changes the accent colours. Red still means danger and green still means safe in every theme. Colours you pick above win over the theme.</p></div>
   <div class="card"><h4>◆ SOUND</h4>${sw("sound", snd, "Play sounds", "A chime for achievements and challenges, a low tone for kill switch alerts and bans. The 🔔 bell under the speeds silences achievement sounds along with their pop-ups.")}
     <div class="frow">volume <input type="range" id="sVol" min="0" max="1" step="0.05" value="${vol}" style="width:160px"> <button class="btn" data-stest>TEST</button></div></div>
   <div class="card"><h4>◆ PHONE ALERTS<span class="r"><button class="btn" data-atest>SEND TEST</button> <button class="btn yel" data-asave>SAVE</button></span></h4>
@@ -376,12 +376,13 @@ function renderSettings() {
     <div class="frow">Telegram bot token <input id="aT" placeholder="${A.set.tg_token ? "saved ✔" : "123456:ABC…"}" style="flex:1;min-width:0"> chat id <input id="aC" value="${esc(A.tg_chat)}" style="width:110px"></div>
     <div class="l-d sl" style="margin-top:6px">SEND AN ALERT WHEN</div>${EV.map(([k, t]) => `<label class="day" style="display:block"><input type="checkbox" class="aev" data-ev="${k}"${A.ev[k] ? " checked" : ""}> ${t}</label>`).join("")}
     ${d.alert_log.length ? `<div class="l-d sl" style="margin-top:6px">RECENT</div>${d.alert_log.map((x) => `<div style="font-size:11px">${x.ok ? "<span class='l-g'>✔</span>" : "<span class='l-p'>✖</span>"} ${fmtT(x.t)} ${esc(x.to)} ${x.ok ? "" : "· " + esc(x.err)}</div>`).join("")}` : ""}</div>
-  <div class="card"><h4>◆ QBITTORRENT CONNECTION</h4>${d.demo ? `<p class="sub">This is the demo: it simulates qBittorrent. Start SwarmScope without --demo to connect to yours.</p>` : `<div class="kv"><div>Web UI</div><div>${esc(d.qb.url || "?")}</div><div>user</div><div>${esc(d.qb.user || "none (localhost bypass)")}</div><div>remembered</div><div>${d.qb.saved ? "yes" : "no (from the command line)"}</div></div>
+  <div class="card"><h4>◆ QBITTORRENT CONNECTION</h4>${d.demo ? `<p class="sub">This is the demo: it simulates qBittorrent. Start Seed the World without --demo to connect to yours.</p>` : `<div class="kv"><div>Web UI</div><div>${esc(d.qb.url || "?")}</div><div>user</div><div>${esc(d.qb.user || "none (localhost bypass)")}</div><div>remembered</div><div>${d.qb.saved ? "yes" : "no (from the command line)"}</div></div>
     <details class="wzdet" style="margin-top:8px"${wzOpen ? " open" : ""}><summary class="l-c" style="cursor:pointer">Set up qBittorrent again, or connect to a different one</summary><div class="wiz" style="margin-top:10px"></div></details>`}
     ${sw("bootg2", d.boot_guard, "Boot guard: arm the kill switch at startup", "")}</div>
   <div class="card"><h4>◆ COMING NEXT</h4><p class="sub">On the roadmap:</p>
     <div style="font-size:11.5px;line-height:1.7">• Automatic updates<br>• Transmission and Deluge, and several machines in one dashboard</div></div>
   </div>`;
+  lkGlobe();
   if (wzOpen) { wzDraw(true); }
 }
 function setupForm(url) {
@@ -458,12 +459,12 @@ function wzDraw(force) {
   });
 }
 function wzHTML(w) {
-  if (w.demo) return `<p class="sub">This is the demo: it simulates qBittorrent. Start SwarmScope without --demo to connect to yours.</p>`;
+  if (w.demo) return `<p class="sub">This is the demo: it simulates qBittorrent. Start Seed the World without --demo to connect to yours.</p>`;
   if (!w.win) return `<p class="sub">Automatic setup is Windows-only. Connect by hand:</p>${setupForm(w.url)}`;
   const j = w.job, wu = w.webui || {};
   let h = `<div class="wzfound">${w.exe
     ? `<span class="l-g">✔</span> <b>qBittorrent ${esc(w.version || "")}</b>${w.portable ? " (portable)" : ""} · ${w.running ? "running" : "not running"} · Web UI ${wu.enabled ? "on, port " + wu.port : "off"}<br><span class="l-d">${esc(w.exe)}</span>`
-    : `<span class="l-y">●</span> SwarmScope can't find qBittorrent on this PC. Install it, or Browse if it's in a folder of its own.`}</div>`;
+    : `<span class="l-y">●</span> Seed the World can't find qBittorrent on this PC. Install it, or Browse if it's in a folder of its own.`}</div>`;
   if (j && j.state === "running") {
     return h + `<div class="wzrun"><div class="wzmsg"><span class="spin"></span>${esc(j.msg)}</div>${j.hint ? `<div class="wzhint">${esc(j.hint)}</div>` : ""}
       <div class="wzlog">${j.log.slice(0, -1).map((l) => `<div><span class="l-g">✔</span> ${esc(l[1])}</div>`).join("")}</div><button class="btn" data-wz="cancel">CANCEL</button></div>`;
@@ -474,9 +475,9 @@ function wzHTML(w) {
   // What Set it up will do, so the card says it before anyone clicks
   const askPw = wu.login && !wu.bypass, kept = wu.enabled && wu.login && (wu.bypass || !wzRepl);
   const cfgText = !wu.enabled
-    ? `Turns on qBittorrent's Web UI for this PC only. qBittorrent restarts once; your torrents stay as they are, and its settings are backed up first.${!wu.login ? " SwarmScope makes a strong random password and keeps it encrypted." : wu.bypass ? " Your existing Web UI login stays as it is." : ""}`
-    : kept ? `qBittorrent's Web UI is already on (${esc(wu.url)}). SwarmScope uses it as it is: <b>no restart, and your login and password don't change.</b>`
-      : `Replaces the Web UI password with a strong random one that SwarmScope keeps encrypted. qBittorrent restarts once and its settings are backed up first. <span class="l-y">Any phone app that uses the Web UI will need the new password.</span>`;
+    ? `Turns on qBittorrent's Web UI for this PC only. qBittorrent restarts once; your torrents stay as they are, and its settings are backed up first.${!wu.login ? " Seed the World makes a strong random password and keeps it encrypted." : wu.bypass ? " Your existing Web UI login stays as it is." : ""}`
+    : kept ? `qBittorrent's Web UI is already on (${esc(wu.url)}). Seed the World uses it as it is: <b>no restart, and your login and password don't change.</b>`
+      : `Replaces the Web UI password with a strong random one that Seed the World keeps encrypted. qBittorrent restarts once and its settings are backed up first. <span class="l-y">Any phone app that uses the Web UI will need the new password.</span>`;
   const pwBox = !askPw ? "" : `<div class="wzpw">${!(wu.enabled && wzRepl) ? `<input type="password" class="wzpwi" autocomplete="off" placeholder="${wu.enabled ? "qBittorrent Web UI password" : "current Web UI password (optional)"}"><div class="l-d">User <b>${esc(wu.user)}</b>. ${wu.enabled ? "Checked on this PC against qBittorrent's settings, then stored encrypted." : "Enter it to keep it. Leave it empty for a new random one."}</div>` : ""}${wu.enabled ? `<label class="wzchk"><input type="checkbox" class="wzrepl"${wzRepl ? " checked" : ""}><span>I don't know it: replace it with a new one</span></label>` : ""}</div>`;
   if (startIt) h += `<div class="wzstart"><span><b>qBittorrent isn't running.</b>${wu.enabled ? " Its Web UI is already on, so starting it is probably all it needs." : ""}</span><button class="btn yel" data-wz="start">START QBITTORRENT</button></div>`;
   const card = (k, title, body, btn) => `<div class="wzc${rec === k ? " rec" : ""}"><div class="wzt">${title}${rec === k ? `<span class="wzbadge">RECOMMENDED</span>` : ""}</div><div class="wzb">${body}</div>${btn}</div>`;
@@ -485,13 +486,13 @@ function wzHTML(w) {
   h += `<div class="wzgrid">` +
     card("install", "⬇ INSTALL IT FOR ME", w.exe ? `Already installed: qBittorrent ${esc(w.version || "")}.`
       : w.winget ? `Downloads the latest qBittorrent with Windows' own installer (winget), installs it and sets it up. Windows asks for permission once.`
-        : `Opens qBittorrent's download page. As soon as it's installed, SwarmScope sets it up by itself.`,
+        : `Opens qBittorrent's download page. As soon as it's installed, Seed the World sets it up by itself.`,
       `<button class="btn yel" data-wz="install"${w.exe ? " disabled" : ""}>INSTALL</button>`) +
     card("configure", "⚙ SET IT UP FOR ME", `${cfgText}${pwBox}${vpn}`,
       `<button class="btn yel" data-wz="configure"${w.exe ? "" : " disabled"}>SET IT UP</button>`) +
-    card("browse", "📂 BROWSE…", `qBittorrent in a different folder, or a portable copy? Pick its <b>qbittorrent.exe</b> and SwarmScope uses that one.${w.picked && w.exe ? `<div class="l-d" style="margin-top:6px">Picked: ${esc(w.exe)}</div>` : ""}`,
+    card("browse", "📂 BROWSE…", `qBittorrent in a different folder, or a portable copy? Pick its <b>qbittorrent.exe</b> and Seed the World uses that one.${w.picked && w.exe ? `<div class="l-d" style="margin-top:6px">Picked: ${esc(w.exe)}</div>` : ""}`,
       `<button class="btn" data-wz="browse">BROWSE…</button>`) +
-    card("connect", "🔌 IT'S ALREADY SET UP", wu.enabled && wu.bypass ? `qBittorrent lets this PC in without a password, so SwarmScope can connect straight away.` : `Already use qBittorrent's Web UI? Enter its address and login.`,
+    card("connect", "🔌 IT'S ALREADY SET UP", wu.enabled && wu.bypass ? `qBittorrent lets this PC in without a password, so Seed the World can connect straight away.` : `Already use qBittorrent's Web UI? Enter its address and login.`,
       wu.enabled && wu.bypass ? `<button class="btn" data-wz="detected">CONNECT</button>` : `<button class="btn" data-wz="manual">${wzMan ? "HIDE LOGIN" : "ENTER LOGIN"}</button>`) + `</div>`;
   if (wzMan) h += `<div class="wzman">${setupForm(w.url && !/:8080$/.test(w.url) ? w.url : "http://127.0.0.1:" + (wu.port || 8080))}</div>`;
   return h;

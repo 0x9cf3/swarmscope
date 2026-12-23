@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-SwarmScope: a live, local command center for your qBittorrent swarm.
+Seed the World: a live, local command center for your qBittorrent swarm.
 
 It reads qBittorrent's Web API and follows every peer connection. It only ever
 writes to qBittorrent when you ask it to: the kill switch (stops torrents if
@@ -33,6 +33,7 @@ import random
 import re
 import hmac
 import secrets
+import shutil
 import socket
 import struct
 import subprocess
@@ -44,11 +45,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-VERSION = "2.3.1"
+VERSION = "3.0.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
-FROZEN = bool(getattr(sys, "frozen", False))  # running as SwarmScope.exe (PyInstaller)
+FROZEN = bool(getattr(sys, "frozen", False))  # running as SeedTheWorld.exe (PyInstaller)
 WEB = os.path.join(getattr(sys, "_MEIPASS", HERE), "web")
 
 # --------------------------------------------------------------------------- helpers
@@ -60,7 +61,7 @@ def now():
 
 def data_dir():
     base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share")
-    d = os.path.join(base, "SwarmScope")
+    d = os.path.join(base, "SwarmScope")  # the app's old name: kept so achievements and settings carry over
     os.makedirs(d, exist_ok=True)
     return d
 
@@ -132,6 +133,27 @@ def load_countries():
     for c in sorted(w.get("countries", []), key=lambda c: c.get("a") or 0):
         if c.get("c") and len(c["c"]) == 2:
             COUNTRIES[c["c"]] = {"n": c["n"], "ct": c.get("ct"), "lx": c["lx"], "ly": c["ly"]}
+    for c in w.get("countries", []):
+        if c.get("c") in COUNTRIES and c["c"] != "AQ":   # nobody seeds from Antarctica, so it doesn't count
+            km2 = sum(ring_km2(r) * (1 if i == 0 else -1) for poly in c["p"] for i, r in enumerate(poly))
+            COUNTRIES[c["c"]]["km2"] = COUNTRIES[c["c"]].get("km2", 0) + max(0, km2)
+
+
+def ring_km2(r):
+    """Area on the sphere of one border ring [lon, lat, lon, lat, ...], in km²."""
+    n, s = len(r) // 2, 0.0
+    for i in range(n):
+        j = (i + 1) % n
+        d = math.radians(r[2 * j] - r[2 * i])
+        d += -2 * math.pi if d > math.pi else 2 * math.pi if d < -math.pi else 0
+        s += d * (2 + math.sin(math.radians(r[2 * i + 1])) + math.sin(math.radians(r[2 * j + 1])))
+    return abs(s) * 6371.0088 ** 2 / 2
+
+
+def land_pct(ccs):
+    """Share of the world's land (without Antarctica) covered by these countries, in %."""
+    total = sum(c.get("km2", 0) for c in COUNTRIES.values())
+    return round(100 * sum(COUNTRIES.get(cc, {}).get("km2", 0) for cc in ccs) / total, 1) if total else 0.0
 
 
 FLAG_INFO = {
@@ -228,7 +250,7 @@ class QbError(Exception):
     pass
 
 
-REJECTED_MSG = ("qBittorrent rejected the username or password. SwarmScope stopped trying, so qBittorrent doesn't "
+REJECTED_MSG = ("qBittorrent rejected the username or password. Seed the World stopped trying, so qBittorrent doesn't "
                 "lock this PC out: set it up again, or enter the right login.")
 BANNED_MSG = ("qBittorrent is blocking logins from this PC after too many wrong passwords. Restart qBittorrent to "
               "lift the block, or wait up to an hour.")
@@ -268,7 +290,7 @@ class QBittorrent:
 
     def login(self):
         if not self.user:
-            raise QbError("qBittorrent asked for a login. Start SwarmScope with --user and --password "
+            raise QbError("qBittorrent asked for a login. Start Seed the World with --user and --password "
                           "(or set QBIT_USER / QBIT_PASSWORD), or tick 'Bypass authentication for clients on "
                           "localhost' in qBittorrent's Web UI options.")
         if self.refused:
@@ -348,7 +370,7 @@ class QBittorrent:
     def ban(self, keys):
         self.post("transfer/banPeers", {"peers": "|".join(keys)})
 
-    # -- writes used by SwarmScope Plus (Peer Guard, automation)
+    # -- writes used by Plus (Peer Guard, automation)
     def set_prefs(self, d):
         self.post("app/setPreferences", {"json": json.dumps(d)})
 
@@ -379,7 +401,7 @@ class QBittorrent:
         if urls:
             self.post("torrents/add", {"urls": urls})
             return
-        bnd = "----SwarmScope%d" % random.randint(10 ** 8, 10 ** 9)
+        bnd = "----SeedTheWorld%d" % random.randint(10 ** 8, 10 ** 9)
         body = ("--%s\r\nContent-Disposition: form-data; name=\"torrents\"; filename=\"%s\"\r\n"
                 "Content-Type: application/x-bittorrent\r\n\r\n" % (bnd, (filename or "file.torrent").replace('"', ""))
                 ).encode() + data + ("\r\n--%s--\r\n" % bnd).encode()
@@ -442,7 +464,7 @@ class IpApiGeo:
             time.sleep(self.wait_until - now())
         body = json.dumps([{"query": ip} for ip in ips]).encode()
         req = urllib.request.Request("http://ip-api.com/batch?fields=" + GEO_FIELDS, data=body,
-                                     headers={"Content-Type": "application/json", "User-Agent": "SwarmScope/" + VERSION})
+                                     headers={"Content-Type": "application/json", "User-Agent": "SeedTheWorld/" + VERSION})
         with urllib.request.urlopen(req, timeout=10) as r:
             rl, ttl = r.headers.get("X-Rl"), r.headers.get("X-Ttl")
             res = json.loads(r.read().decode("utf-8"))
@@ -456,7 +478,7 @@ class IpApiGeo:
 
     def own(self):
         req = urllib.request.Request("http://ip-api.com/json/?fields=" + GEO_FIELDS,
-                                     headers={"User-Agent": "SwarmScope/" + VERSION})
+                                     headers={"User-Agent": "SeedTheWorld/" + VERSION})
         with urllib.request.urlopen(req, timeout=10) as r:
             return json.loads(r.read().decode("utf-8"))
 
@@ -490,7 +512,7 @@ class Pinger:
         if self.win:
             h = self.lib.IcmpCreateFile()
             try:
-                payload = b"SwarmScope-ping-SwarmScope-ping!"
+                payload = b"SeedTheWorld-ping-SeedTheWorld!!"
                 buf = ctypes.create_string_buffer(ctypes.sizeof(self.REPLY) + len(payload) + 64)
                 addr = struct.unpack("=L", socket.inet_aton(ip))[0]
                 t0 = time.perf_counter()
@@ -864,7 +886,7 @@ class DemoWorld:
             st = self.pieces.get(h, [])
             return {"piece_size": t.get("piece_size"), "pieces_num": len(st), "pieces_have": sum(1 for s in st if s == 2),
                     "total_wasted": 262144, "creation_date": int(now() - 86400 * 60), "created_by": "mktorrent 1.1",
-                    "comment": "SwarmScope demo torrent", "addition_date": t.get("added_on"),
+                    "comment": "Seed the World demo torrent", "addition_date": t.get("added_on"),
                     "seeding_time": t.get("seeding_time"), "time_elapsed": (t.get("seeding_time") or 0) + 7200,
                     "nb_connections": len(self.peers.get(h, {})), "nb_connections_limit": 100,
                     "peers_total": t.get("num_incomplete"), "seeds_total": t.get("num_complete"),
@@ -907,7 +929,7 @@ class DemoWorld:
         for k in keys:
             self.banned.add(k.rsplit(":", 1)[0].strip("[]"))
 
-    # -- writes used by SwarmScope Plus, simulated
+    # -- writes used by Plus, simulated
     def set_prefs(self, d):
         self.prefs_over.update(d)
 
@@ -1023,7 +1045,17 @@ TIER_ROMAN = ["I", "II", "III", "IV", "V"]
 
 def tier_index(n_goals, i):
     """Single-tier achievements count as Diamond; tiered ones go Bronze -> Diamond."""
-    return 4 if n_goals == 1 else i
+    return 4 if n_goals == 1 else i if n_goals <= 5 else i * 5 // n_goals
+
+
+def tier_label(n_goals, i):
+    """Bronze … Diamond; with more than five tiers each metal has steps: Bronze I, Bronze II, …"""
+    lv = tier_index(n_goals, i)
+    if n_goals <= 5:
+        return TIER_NAMES[lv]
+    return "%s %s" % (TIER_NAMES[lv], TIER_ROMAN[sum(1 for j in range(i) if tier_index(n_goals, j) == lv)])
+
+
 TIER_POINTS = [10, 25, 50, 100, 250]
 RANKS = [(0, "Script Kiddie"), (100, "Lurker"), (300, "Peer"), (700, "Seeder"), (1500, "Super Seeder"),
          (3000, "Swarm Lord"), (6000, "Netrunner"), (12000, "Legend")]
@@ -1063,8 +1095,8 @@ FAMILIES = [
      [2 * MiB, 5 * MiB, 10 * MiB, 25 * MiB, 50 * MiB], "max", "Highest download speed from a single peer."),
     ("generous", "Generous", "Speed", "You send one peer {n}", "peer_ul", "rate",
      [MiB, 2 * MiB, 5 * MiB, 10 * MiB, 25 * MiB], "max", "Highest upload speed to a single peer."),
-    ("finish_line", "Finish Line", "Downloads", "Finish {n} download(s) while SwarmScope watches", "completed",
-     "count", [1, 10, 50, 100, 500], "max", "Torrents that reach 100% while SwarmScope is running."),
+    ("finish_line", "Finish Line", "Downloads", "Finish {n} download(s) while Seed the World watches", "completed",
+     "count", [1, 10, 50, 100, 500], "max", "Torrents that reach 100% while Seed the World is running."),
     ("big_fish", "Big Fish", "Downloads", "Have a completed torrent of {n} or more", "big_complete", "bytes",
      [10 * GiB, 50 * GiB, 100 * GiB, 250 * GiB, 500 * GiB], "max", "Size of your biggest completed torrent."),
     ("cartographer", "Cartographer", "World", "Peers from {n} countries", "regions", "count",
@@ -1085,6 +1117,21 @@ FAMILIES = [
      [2, 4, 6, 9, "all"], "max", "Oceania countries unlocked."),
     ("world_at_once", "World At Once", "World", "{n} countries connected at the same time", "cc_at_once", "count",
      [10, 20, 35, 50, 75], "max", "Most countries in your live peer list at one moment."),
+    ("seed_the_world", "Seed The World", "World", "Share with {n} of the globe at the same moment", "globe_pct", "pct",
+     list(range(5, 80, 5)), "max", "Land area of every country you uploaded to or downloaded from in the last minute, "
+     "as a share of all the land on Earth (Antarctica doesn't count). Idle connections don't count."),
+    ("every_shore", "Every Shore", "World", "Share with {n} inhabited continents at the same moment", "ct_at_once",
+     "count", [2, 3, 4, 5, 6], "max", "Continents you uploaded to or downloaded from within one minute."),
+    ("hold_the_globe", "Hold The Globe", "World", "Keep sharing with 25% of the globe for {n} without a break",
+     "globe_hold", "dur", [HOUR, 6 * HOUR, 12 * HOUR, DAY, 3 * DAY], "max",
+     "The clock starts at 25% of the globe and resets when you drop below it."),
+    ("sun_never_sets", "The Sun Never Sets", "World", "Share across {n} time zones at the same moment", "tz_at_once",
+     "count", [5, 10, 15, 20, 25], "max", "Different time zones you uploaded to or downloaded from within one minute."),
+    ("sightseer", "Sightseer", "World", "See {n} place(s) you've shared with in Street View", "sights", "count",
+     [1, 10, 25, 50, 100], "max", "Open Street View from a connection, a passport stamp or the place of the day. "
+     "Each city counts once."),
+    ("daily_traveller", "Daily Traveller", "World", "Visit the place of the day {n} days in a row", "pod_streak", "count",
+     [3, 7, 14, 30, 100], "max", "A new place you've shared with is picked every day. Go and see it before midnight."),
     ("antipodean", "Antipodean", "World", "A peer {n} away", "dist_max", "km",
      [10000, 12500, 15000, 17500, 19000], "max", "Farthest peer (great-circle distance from your location)."),
     ("neighbourhood", "Neighbourhood Watch", "World", "A peer within {n} of you", "near_min", "km",
@@ -1126,14 +1173,14 @@ FAMILIES = [
     ("lan_party", "LAN Party", "Network", "{n} peers found on your local network", "lan", "count",
      [1, 3, 5, 10, 25], "max", "Peers found by Local Service Discovery."),
     ("old_friends", "Old Friends", "Network", "Keep one connection open for {n}", "conn_dur", "dur",
-     [HOUR, 6 * HOUR, 12 * HOUR, DAY, 3 * DAY], "max", "Longest single peer connection seen by SwarmScope."),
+     [HOUR, 6 * HOUR, 12 * HOUR, DAY, 3 * DAY], "max", "Longest single peer connection seen by Seed the World."),
     ("cipher", "Cipher", "Security", "{n} encrypted peers", "enc", "count", [1, 50, 250, 1000, 5000], "max",
      "Distinct peers using RC4 or an encrypted handshake."),
     ("dark_channel", "Dark Channel", "Security", "{n} encrypted peers at the same time", "enc_at_once", "count",
      [10, 25, 50, 100, 200], "max", "Most encrypted peers connected at one moment."),
     ("tin_foil", "Tin Foil Hat", "Security", "100% encrypted with {n}+ peers connected", "tinfoil", "count",
      [10, 20, 40, 75, 150], "max", "Every connected peer encrypted, with at least this many peers."),
-    ("ghost", "Ghost Protocol", "Security", "{n} behind a VPN with SwarmScope running", "vpn_time", "dur",
+    ("ghost", "Ghost Protocol", "Security", "{n} behind a VPN with Seed the World running", "vpn_time", "dur",
      [HOUR, DAY, 7 * DAY, 30 * DAY, 100 * DAY], "max", "Time your public IP looked like a VPN/proxy."),
     ("guardian", "Guardian", "Security", "Kill switch armed for {n}", "ks_time", "dur",
      [HOUR, DAY, 7 * DAY, 30 * DAY, 100 * DAY], "max", "Time the kill switch has been armed."),
@@ -1144,8 +1191,8 @@ FAMILIES = [
     ("speed_of_light", "Speed Of Light", "Physics", "A ping within {n} of the light-speed limit (500+ km away)",
      "eff_max", "pct", [50, 60, 70, 80, 90], "max",
      "Light in fibre covers ~200 km per ms. Efficiency = that limit ÷ the real round trip."),
-    ("watchtower", "Watchtower", "Physics", "Run SwarmScope for {n} in total", "run_time", "dur",
-     [HOUR, DAY, 7 * DAY, 30 * DAY, 100 * DAY], "max", "Total time the SwarmScope engine has been running."),
+    ("watchtower", "Watchtower", "Physics", "Run Seed the World for {n} in total", "run_time", "dur",
+     [HOUR, DAY, 7 * DAY, 30 * DAY, 100 * DAY], "max", "Total time the Seed the World engine has been running."),
     ("exterminator", "Exterminator", "Security", "Ban {n} threats", "bans_total", "count", [5, 25, 100, 250, 1000],
      "max", "Peers banned by you, your rules or a blocklist."),
     ("challenger", "Challenger", "Seeding", "Complete {n} weekly challenges", "challenges", "count", [1, 5, 15, 30, 52],
@@ -1162,7 +1209,7 @@ FAMILIES = [
 ]
 FAM_BY_ID = {f[0]: f for f in FAMILIES}
 SET_METRICS = {"ips", "cities", "hometown", "tz", "night", "clients", "versions", "exotic", "dc", "vpn", "mob", "v6",
-               "enc", "inc", "dht", "pex", "lan", "lifeline", "last_seed", "completed", "asns"}
+               "enc", "inc", "dht", "pex", "lan", "lifeline", "last_seed", "completed", "asns", "sights"}
 COMMON_CLIENTS = ("qbittorrent", "µtorrent", "μtorrent", "utorrent", "libtorrent", "transmission", "bittorrent", "deluge")
 
 
@@ -1290,7 +1337,7 @@ class Achievements:
                 self.dirty = True
                 tiers = len(family_goals(f))
                 out.append({"k": "ach", "id": f[0], "tier": i + 1, "tiers": tiers, "name": f[1], "cat": f[2],
-                            "tier_name": TIER_NAMES[tier_index(tiers, i)], "level": tier_index(tiers, i),
+                            "tier_name": tier_label(tiers, i), "level": tier_index(tiers, i),
                             "roman": TIER_ROMAN[tier_index(tiers, i)],
                             "desc": tier_desc(f, goal), "conn": c[0], "torrent": c[1]})
 
@@ -1404,6 +1451,11 @@ class Achievements:
             n = len(peers)
             self._bump("concurrent", n)
             self._bump("cc_at_once", len({p["cc"] for p in peers if p["cc"]}))
+            gl = eng.globe_view()
+            self._bump("globe_pct", gl["pct"] or None)
+            self._bump("ct_at_once", gl["ct"] or None)
+            self._bump("tz_at_once", gl["tz"] or None)
+            self._bump("globe_hold", round(gl["hold"]) or None)
             enc = sum(1 for p in peers if p["enc"])
             self._bump("enc_at_once", enc)
             if n >= 10 and enc == n:
@@ -1422,6 +1474,16 @@ class Achievements:
         out = []
         with self.lock:
             self._add("completed", h, None, name)
+            self._check(out)
+        return out
+
+    def on_sight(self, city, cc, streak):
+        """You went to look at a place in Street View."""
+        out = []
+        with self.lock:
+            if city and cc:
+                self._add("sights", "%s|%s" % (city, cc))
+            self._bump("pod_streak", streak or None)
             self._check(out)
         return out
 
@@ -1449,7 +1511,8 @@ class Achievements:
             total = sum(len(family_goals(f)) for f in FAMILIES)
             return {"unlocked": len(self.unlocked), "total": total, "regions": len(self.regions),
                     "regions_total": len(COUNTRIES), "continents": len(self.continents),
-                    "unique": len(self.sets.get("ips", ())), "cc": sorted(self.regions), "rank": self.rank()}
+                    "unique": len(self.sets.get("ips", ())), "cc": sorted(self.regions), "rank": self.rank(),
+                    "land": land_pct(self.regions)}
 
     def full(self):
         with self.lock:
@@ -1461,7 +1524,7 @@ class Achievements:
                 for i, g in enumerate(goals):
                     tiers.append({"tier": i + 1, "goal": g, "goal_s": fmt_goal(g, f[5]),
                                   "desc": tier_desc(f, g),
-                                  "name": TIER_NAMES[tier_index(len(goals), i)], "level": tier_index(len(goals), i),
+                                  "name": tier_label(len(goals), i), "level": tier_index(len(goals), i),
                                   "roman": TIER_ROMAN[tier_index(len(goals), i)],
                                   "points": TIER_POINTS[tier_index(len(goals), i)],
                                   "rec": self.unlocked.get("%s:%d" % (f[0], i + 1))})
@@ -1499,7 +1562,7 @@ def enable_vt():
         m = ctypes.c_uint32()
         if k.GetConsoleMode(h, ctypes.byref(m)):
             k.SetConsoleMode(h, m.value | 0x0004)
-        k.SetConsoleTitleW("SWARMSCOPE // live wire")
+        k.SetConsoleTitleW("SEED THE WORLD // live wire")
     except Exception:
         pass
 
@@ -1605,12 +1668,11 @@ class ConsoleLog:
 
 
 BANNER = r"""
-   ____                              ____
-  / ___|_      ____ _ _ __ _ __ ___ / ___|  ___ ___  _ __   ___
-  \___ \ \ /\ / / _` | '__| '_ ` _ \\___ \ / __/ _ \| '_ \ / _ \
-   ___) \ V  V / (_| | |  | | | | | |___) | (_| (_) | |_) |  __/
-  |____/ \_/\_/ \__,_|_|  |_| |_| |_|____/ \___\___/| .__/ \___|
-                                                    |_|  // live wire
+   ___ ___ ___ ___    _____ _  _ ___   __      _____  ___ _    ___
+  / __| __| __|   \  |_   _| || | __|  \ \    / / _ \| _ \ |  |   \
+  \__ \ _|| _|| |) |   | | | __ | _|    \ \/\/ / (_) |   / |__| |) |
+  |___/___|___|___/    |_| |_||_|___|    \_/\_/ \___/|_|_\____|___/
+                                          // see who you share with
 """
 
 
@@ -1817,6 +1879,10 @@ class KillSwitch:
 # --------------------------------------------------------------------------- engine
 
 
+GLOBE_WINDOW = 60      # a country counts towards the globe for a minute after data last moved there
+GLOBE_HOLD_PCT = 25    # "Hold The Globe" needs at least this much
+
+
 class Engine:
     def __init__(self, src, args):
         self.src = src
@@ -1862,9 +1928,11 @@ class Engine:
         self.autoban = bool(self.cfg.get("autoban", False))
         self.bans = collections.deque(maxlen=300)
         self.ip_hist = collections.deque(maxlen=60)
+        self.live_cc, self.live_tz, self.hold_since = {}, {}, None
         self.plus = Plus(self)
+        self.places = Places(self)
         self.qbsetup = QbSetup(self)
-        self.emit("sys", msg="SwarmScope %s online · %s" % (VERSION, "demo swarm" if self.demo else "qBittorrent " + args.qb))
+        self.emit("sys", msg="Seed the World %s online · %s" % (VERSION, "demo swarm" if self.demo else "qBittorrent " + args.qb))
         if args.no_geo:
             self.emit("sys", msg="geo lookups off (--no-geo): countries come from qBittorrent, no city/ISP")
 
@@ -1945,6 +2013,7 @@ class Engine:
         with self.lock:
             self._flush_pending()
             self._schedule_pings()
+            self._globe_tick()
             ss = self.server
             self.hist.append((round(t, 1), ss.get("dl_info_speed", 0), ss.get("up_info_speed", 0)))
         sel = self.selected
@@ -1995,14 +2064,51 @@ class Engine:
             self.emit("err", msg="Plus: %s" % x)
         except Exception:
             traceback.print_exc()
+        if t - self.timers["pod"] > 60 and self.ticks > 5:
+            self.timers["pod"] = t
+            self.places.today()
         if t - self.timers["save"] > 30:
             self.timers["save"] = t
             self.save()
+
+    # -- the globe meter: countries data moved to or from in the last minute
+    def _globe_tick(self):
+        t = now()
+        for tab in self.tabs.values():
+            for k, p in tab.get("peers", {}).items():
+                up, dl = p.get("up_speed") or 0, p.get("dl_speed") or 0
+                if not up and not dl:
+                    continue
+                g = (self.ipmeta.get(p.get("ip") or k.rsplit(":", 1)[0].strip("[]")) or {}).get("geo") or {}
+                cc = (p.get("country_code") or g.get("countryCode") or "").upper()
+                if cc not in COUNTRIES:
+                    continue
+                old = self.live_cc.get(cc) or (0, 0)
+                self.live_cc[cc] = (t if up else old[0], t if dl else old[1])
+                if g.get("offset") is not None:
+                    self.live_tz[g["offset"]] = t
+        self.live_cc = {cc: x for cc, x in self.live_cc.items() if t - max(x) <= GLOBE_WINDOW}
+        self.live_tz = {o: x for o, x in self.live_tz.items() if t - x <= GLOBE_WINDOW}
+        if land_pct(self.live_cc) >= GLOBE_HOLD_PCT:
+            self.hold_since = self.hold_since or t
+        else:
+            self.hold_since = None
+
+    def globe_view(self):
+        t = now()
+        live = {cc: x for cc, x in self.live_cc.items() if t - max(x) <= GLOBE_WINDOW}
+        pct = land_pct(live)
+        return {"pct": pct, "cc": sorted(live), "up": sorted(cc for cc, x in live.items() if t - x[0] <= GLOBE_WINDOW),
+                "ct": len({COUNTRIES[cc].get("ct") for cc in live} & set(CONTINENT_FAMS)),
+                "tz": sum(1 for x in self.live_tz.values() if t - x <= GLOBE_WINDOW),
+                "hold": t - self.hold_since if self.hold_since and pct >= GLOBE_HOLD_PCT else 0,
+                "best": self.ach.vals.get("globe_pct") or 0}
 
     def save(self):
         try:
             self.ach.save()
             self.plus.save()
+            self.places.save()
             if self.geo_cache_path:
                 with self.lock:
                     items = sorted(self.geo_cache.items(), key=lambda kv: kv[1].get("_t", 0))[-50000:]
@@ -2438,7 +2544,7 @@ class Engine:
         n = len(peers)
         if not self.own:
             add("vpn", "VPN / public IP", "info", "Not checked yet." + ("" if self.geo_enabled else
-                " Geo lookups are off (--no-geo), so SwarmScope can't see your public IP."), None, 0)
+                " Geo lookups are off (--no-geo), so Seed the World can't see your public IP."), None, 0)
         elif prot:
             add("vpn", "VPN / public IP", "pass", "Your public IP %s belongs to %s, a VPN / hosting network. Peers see "
                 "that address, not your home connection." % (mask_ip(o.get("query")), o.get("isp") or "?"), w=25)
@@ -2473,15 +2579,15 @@ class Engine:
                 20, "qBittorrent")
         ks = self.ks
         if ks.tripped:
-            add("ks", "SwarmScope kill switch", "fail", "Tripped: %s. %d torrent(s) stopped." % (ks.reason, len(ks.stopped)),
-                "Reconnect the VPN. SwarmScope restarts the torrents 15 s after it's healthy" +
+            add("ks", "Seed the World kill switch", "fail", "Tripped: %s. %d torrent(s) stopped." % (ks.reason, len(ks.stopped)),
+                "Reconnect the VPN. Seed the World restarts the torrents 15 s after it's healthy" +
                 ("." if ks.resume else " (auto-restart is off: start them in qBittorrent)."), 10, "here")
         elif ks.armed:
-            add("ks", "SwarmScope kill switch", "pass", "Armed. Checking %s every 2 s%s." % (
+            add("ks", "Seed the World kill switch", "pass", "Armed. Checking %s every 2 s%s." % (
                 "'%s'" % ks.adapter["name"] if ks.adapter else "for a VPN adapter",
                 " and your public IP every 20 s" if ks.check_ip and self.geo_enabled else ""), w=10)
         else:
-            add("ks", "SwarmScope kill switch", "warn", "Off. If the VPN drops, nothing stops your torrents.",
+            add("ks", "Seed the World kill switch", "warn", "Off. If the VPN drops, nothing stops your torrents.",
                 "Arm it in the KILL SWITCH panel.", 10, "here")
         enc = pr.get("encryption")
         if enc == 1:
@@ -2532,7 +2638,7 @@ class Engine:
             if wa in ("*", "", "0.0.0.0", "::"):
                 add("webaddr", "Web UI address", "warn", "The Web UI listens on every network adapter, so anyone on your "
                     "LAN (or VPN subnet) can reach its login page.", "qBittorrent → Options → Web UI → IP address → "
-                    "127.0.0.1 (SwarmScope only needs localhost).", 8, "qBittorrent")
+                    "127.0.0.1 (Seed the World only needs localhost).", 8, "qBittorrent")
             else:
                 add("webaddr", "Web UI address", "pass", "The Web UI only listens on %s." % wa, w=8)
         if pr.get("web_ui_upnp") is not None:
@@ -2558,9 +2664,9 @@ class Engine:
                 "qBittorrent")
         elif pr.get("bypass_local_auth") is not None:
             add("webauth", "Web UI password", "info" if pr["bypass_local_auth"] else "pass",
-                "Programs on this PC can use the Web UI without a password (that's how SwarmScope connects without "
+                "Programs on this PC can use the Web UI without a password (that's how Seed the World connects without "
                 "one)." if pr["bypass_local_auth"] else "Every Web UI client needs the password.",
-                "Untick 'Bypass authentication for clients on localhost' and start SwarmScope with --user / --password."
+                "Untick 'Bypass authentication for clients on localhost' and start Seed the World with --user / --password."
                 if pr["bypass_local_auth"] else None, 0 if pr["bypass_local_auth"] else 4, "qBittorrent")
         if pr.get("use_https") is not None and wa not in (None, "127.0.0.1", "localhost", "::1"):
             add("https", "Web UI HTTPS", "pass" if pr["use_https"] else "warn",
@@ -2716,7 +2822,7 @@ class Engine:
                              "conns": ss.get("total_peer_connections")},
                 "home": self.home, "sec": self.secops(peers), "events": ev, "seq": self.seq,
                 "ach": self.ach.summary(), "hist": [[x[1], x[2]] for x in list(self.hist)[-180:]],
-                "geo_pending": len(self.geo_q),
+                "geo_pending": len(self.geo_q), "globe": self.globe_view(), "pod": self.places.today_brief(),
                 "ks": {"armed": self.ks.armed, "tripped": self.ks.tripped, "vpn_ok": self.ks.vpn_ok,
                        "adapter": (self.ks.adapter or {}).get("name")},
             }
@@ -2804,7 +2910,7 @@ class Engine:
             }
 
 
-# --------------------------------------------------------------------------- SwarmScope Plus
+# --------------------------------------------------------------------------- Plus
 # Peer Guard (threat scores, rules, ban list, blocklists, crawler list), privacy checks, torrent health,
 # automation, history, weekly challenges and phone alerts. Everything runs inside the engine thread.
 
@@ -3323,7 +3429,7 @@ class Plus:
                 if s["url"].startswith("demo://"):
                     text = "Demo watchers:203.0.113.200-203.0.113.254\n# demo list\n198.51.100.240/29\n"
                 else:
-                    req = urllib.request.Request(s["url"], headers={"User-Agent": "SwarmScope/" + VERSION})
+                    req = urllib.request.Request(s["url"], headers={"User-Agent": "SeedTheWorld/" + VERSION})
                     with urllib.request.urlopen(req, timeout=60) as r:
                         raw = r.read(64 * MiB + 1)
                     if len(raw) > 64 * MiB:
@@ -3396,7 +3502,7 @@ class Plus:
                                                        ", a VPN exit" if vpnish else
                                                        ": NOT a VPN. Torrent traffic is leaking around the tunnel"
                                                        if g else (", which differs from this PC's public IP" if o else
-                                                                  ": SwarmScope can't tell whose network that is"))))
+                                                                  ": Seed the World can't tell whose network that is"))))
         if ext6:
             steps.append(("IPv6", "warn", "Peers can also reach you over IPv6 at %s. Make sure your VPN tunnels IPv6 "
                           "or turn IPv6 off for qBittorrent." % mask_ip(ext6)))
@@ -3764,7 +3870,7 @@ class Plus:
                 self.e.src.stop(hs)
                 self.disk_stopped += [h for h in hs if h not in self.disk_stopped]
                 self._act("disk guard: only %s free, stopped %d download(s)" % (fmt_bytes(free), len(hs)))
-                self.alert("done", "Disk almost full (%s free): SwarmScope stopped %d download(s)." % (fmt_bytes(free), len(hs)))
+                self.alert("done", "Disk almost full (%s free): Seed the World stopped %d download(s)." % (fmt_bytes(free), len(hs)))
         elif self.disk_stopped and free > lim * 1.2 and c.get("resume") and not self.e.ks.tripped:
             self.e.src.start(self.disk_stopped)
             self._act("disk guard: %s free again, restarted %d download(s)" % (fmt_bytes(free), len(self.disk_stopped)))
@@ -3973,7 +4079,7 @@ class Plus:
         wk = self.week.get("c") or {}
         ul7, ul_p = tot(last7, "ul"), tot(prev7, "ul")
         bans7 = sum(1 for b in self.banlist.values() if now() - b.get("t", 0) < 7 * DAY)
-        lines = ["SwarmScope weekly report · %s" % time.strftime("%Y-%m-%d"),
+        lines = ["Seed the World weekly report · %s" % time.strftime("%Y-%m-%d"),
                  "Uploaded %s and downloaded %s in the last 7 days%s." % (
                      fmt_bytes(ul7), fmt_bytes(tot(last7, "dl")),
                      (" (%+d%% vs the week before)" % round((ul7 - ul_p) / ul_p * 100)) if ul_p else ""),
@@ -4013,9 +4119,9 @@ class Plus:
         s = self.secret
         jobs = []
         if s.get("ntfy"):
-            jobs.append(("ntfy", s["ntfy"], text.encode("utf-8"), {"Title": "SwarmScope", "Tags": "satellite"}))
+            jobs.append(("ntfy", s["ntfy"], text.encode("utf-8"), {"Title": "Seed the World", "Tags": "satellite"}))
         if s.get("discord"):
-            jobs.append(("Discord", s["discord"], json.dumps({"content": text[:1900], "username": "SwarmScope"}).encode(),
+            jobs.append(("Discord", s["discord"], json.dumps({"content": text[:1900], "username": "Seed the World"}).encode(),
                          {"Content-Type": "application/json"}))
         if s.get("tg_token") and self.cfg["alerts"].get("tg_chat"):
             jobs.append(("Telegram", "https://api.telegram.org/bot%s/sendMessage" % s["tg_token"],
@@ -4026,7 +4132,7 @@ class Plus:
                 out.append((name, False, "not an http(s) address"))
                 continue
             try:
-                hdr = dict(hdr, **{"User-Agent": "SwarmScope/" + VERSION})
+                hdr = dict(hdr, **{"User-Agent": "SeedTheWorld/" + VERSION})
                 with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=hdr), timeout=10) as r:
                     r.read(2048)
                 out.append((name, True, ""))
@@ -4102,6 +4208,8 @@ class Plus:
                     "boot_guard": self.cfg["boot_guard"]}
         if part == "qbsetup":
             return e.qbsetup.status()
+        if part == "places":
+            return e.places.view()
         return {"error": "unknown part"}
 
     def post(self, d):
@@ -4226,9 +4334,11 @@ class Plus:
             self.save_cfg()
             return {"ok": True, "saved_encrypted": sys.platform == "win32"}
         if a == "alert_test":
-            res = self._send("SwarmScope test alert: if you can read this, alerts work.")
+            res = self._send("Seed the World test alert: if you can read this, alerts work.")
             return {"results": [{"to": n, "ok": ok, "err": err} for n, ok, err in res] or
                     [{"to": "-", "ok": False, "err": "no alert service set up"}]}
+        if a == "see":
+            return e.places.see(d)
         if a == "setup":
             return self.setup(d)
         if a in ("qb_install", "qb_configure", "qb_start"):
@@ -4264,7 +4374,7 @@ class Plus:
 
 # --------------------------------------------------------------------------- qBittorrent setup wizard
 # Finds qBittorrent (installed, portable, running or picked by hand), installs it with winget if it's missing, and
-# turns on its Web UI for this PC only with a random password that SwarmScope keeps encrypted.
+# turns on its Web UI for this PC only with a random password that Seed the World keeps encrypted.
 
 QB_WINGET_ID = "qBittorrent.qBittorrent"
 QB_DOWNLOAD_URL = "https://www.qbittorrent.org/download"
@@ -4463,7 +4573,7 @@ def wu_set(text, values, layout):
 
 
 def qb_webui(text, ver=""):
-    """What qBittorrent.ini says about its Web UI, and the address SwarmScope should use to reach it."""
+    """What qBittorrent.ini says about its Web UI, and the address Seed the World should use to reach it."""
     layout = qb_webui_layout(text, ver)
     g = lambda k: wu_get(text, k, layout)
     port = g("Port") or ""
@@ -4547,7 +4657,7 @@ def close_gracefully(pids):
 
 
 def start_detached(cmd):
-    """Start a program that keeps running after SwarmScope quits (breaks away from any job SwarmScope is in)."""
+    """Start a program that keeps running after Seed the World quits (breaks away from any job Seed the World is in)."""
     base = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
     for flags in (base | 0x01000000, base):  # + CREATE_BREAKAWAY_FROM_JOB, refused if the job doesn't allow it
         try:
@@ -4667,7 +4777,6 @@ class QbSetup:
         w = os.environ.get("SWARMSCOPE_WINGET")  # tests point this at a stand-in
         if w:
             return w
-        import shutil
         return shutil.which("winget") or next((p for p in [os.path.join(os.environ.get("LOCALAPPDATA", ""),
                                                "Microsoft", "WindowsApps", "winget.exe")] if os.path.isfile(p)), "")
 
@@ -4738,7 +4847,7 @@ class QbSetup:
         if not wg:
             webbrowser.open(QB_DOWNLOAD_URL)
             self._say("Install qBittorrent from the page that just opened.",
-                      "SwarmScope carries on by itself as soon as qBittorrent is installed.")
+                      "Seed the World carries on by itself as soon as qBittorrent is installed.")
             if not self._wait(lambda: self.target(True)["exe"], 1800, 3):
                 raise QbError("qBittorrent wasn't installed within 30 minutes.")
             return
@@ -4763,10 +4872,10 @@ class QbSetup:
         self._say("qBittorrent is installed.")
 
     def _start(self):
-        """qBittorrent is set up but not running: start it and let SwarmScope reconnect with what it saved."""
+        """qBittorrent is set up but not running: start it and let Seed the World reconnect with what it saved."""
         t = self.target(True)
         if not t["exe"]:
-            raise QbError("qBittorrent isn't installed. Use Install, or Browse to show SwarmScope where it is.")
+            raise QbError("qBittorrent isn't installed. Use Install, or Browse to show Seed the World where it is.")
         if not t["running"]:
             legal = ini_get(load_text(t["ini"]), "LegalNotice", "Accepted") == "true"
             self._say("Starting qBittorrent…", "" if legal else
@@ -4776,17 +4885,17 @@ class QbSetup:
         if self._wait(lambda: self.e.error is None, 120, 1):
             self._say("Done: qBittorrent is running and connected.", "")
             return
-        raise QbError("qBittorrent is running, but SwarmScope still can't sign in to it. Use Set it up for me.")
+        raise QbError("qBittorrent is running, but Seed the World still can't sign in to it. Use Set it up for me.")
 
     def _configure(self, want_vpn, pw="", replace=False):
-        """Make qBittorrent's Web UI usable by SwarmScope, changing as little as possible.
+        """Make qBittorrent's Web UI usable by Seed the World, changing as little as possible.
 
-        A Web UI that is already on keeps its address, port and login: SwarmScope connects to it as it is (no
+        A Web UI that is already on keeps its address, port and login: Seed the World connects to it as it is (no
         restart). Only a Web UI that is off, or has no login yet, or whose password the user asked to replace,
         means editing qBittorrent.ini, which needs qBittorrent closed and restarted once."""
         t = self.target(True)
         if not t["exe"]:
-            raise QbError("qBittorrent isn't installed. Use Install, or Browse to show SwarmScope where it is.")
+            raise QbError("qBittorrent isn't installed. Use Install, or Browse to show Seed the World where it is.")
         ver = exe_version(t["exe"])
         text = load_text(t["ini"])
         wu = qb_webui(text, ver)
@@ -4799,9 +4908,9 @@ class QbSetup:
             pw = ""
         e = self.e
         if not replace and e.error is None and e.ticks > 0 and t["running"]:
-            # SwarmScope already talks to this qBittorrent: whatever its settings file looks like, nothing needs
+            # Seed the World already talks to this qBittorrent: whatever its settings file looks like, nothing needs
             # changing, and qBittorrent is never restarted for nothing.
-            self._say("SwarmScope is already connected to qBittorrent (%s). Nothing in qBittorrent needs to change."
+            self._say("Seed the World is already connected to qBittorrent (%s). Nothing in qBittorrent needs to change."
                       % getattr(e.src, "url", ""))
             bound = self._bind_vpn(e.src) if want_vpn else ""
             self._say("Done: connected to qBittorrent %s%s." % (ver, " · bound to %s" % bound if bound else ""), "")
@@ -4852,7 +4961,7 @@ class QbSetup:
             if not self._wait(lambda: not any(pid_alive(p) for p in t["running"]), 15, 0.5):
                 self._say("Waiting for qBittorrent to quit…",
                           "qBittorrent didn't close by itself. Right-click its tray icon and choose Exit "
-                          "(or File → Exit in its window). SwarmScope carries on as soon as it's closed.")
+                          "(or File → Exit in its window). Seed the World carries on as soon as it's closed.")
                 if not self._wait(lambda: not any(pid_alive(p) for p in t["running"]), 600, 1):
                     raise QbError("qBittorrent is still running. Quit it, then try again.")
             time.sleep(1.0)
@@ -4861,7 +4970,7 @@ class QbSetup:
         ini = t["ini"]
         os.makedirs(os.path.dirname(ini), exist_ok=True)
         if text:
-            bak = "%s.before-swarmscope-%s.bak" % (ini, time.strftime("%Y%m%d-%H%M%S"))
+            bak = "%s.before-seedtheworld-%s.bak" % (ini, time.strftime("%Y%m%d-%H%M%S"))
             with open(bak, "w", encoding="utf-8", newline="") as fh:
                 fh.write(text)
             self._say("Backed up qBittorrent's settings to %s" % os.path.basename(bak))
@@ -4882,13 +4991,13 @@ class QbSetup:
             done.append("kept its Web UI login")
         else:
             if not wu_get(text, "Username", wu["layout"]):
-                user = "swarmscope"
+                user = "seedtheworld"
                 vals["Username"] = user
             pw = secrets.token_urlsafe(24)
             vals["Password_PBKDF2"] = qb_password_hash(pw)
             done.append("set a new random Web UI password for user %s" % user)
         text = wu_set(text, vals, wu["layout"])
-        tmp = ini + ".swarmscope-tmp"
+        tmp = ini + ".seedtheworld-tmp"
         with open(tmp, "w", encoding="utf-8", newline="") as fh:
             fh.write(text)
         os.replace(tmp, ini)
@@ -4922,7 +5031,7 @@ class QbSetup:
         if self.e.demo:
             return {"error": "the demo doesn't use qBittorrent"}
         if sys.platform != "win32":
-            return {"error": "Browse needs SwarmScope running on Windows"}
+            return {"error": "Browse needs Seed the World running on Windows"}
         if not _browse_lock.acquire(blocking=False):
             return {"error": "the Browse window is already open"}
         try:
@@ -4954,12 +5063,179 @@ class QbSetup:
         return self.e.plus.setup({"url": wu["url"], "user": "", "password": ""})
 
 
+# --------------------------------------------------------------------------- places: passport, place of the day, Street View
+
+
+def maps_url(kind, lat, lon):
+    """Google Maps URLs need no API key. Street View opens at the closest panorama; the map view is for places Google
+    hasn't photographed."""
+    at = urllib.parse.quote("%.5f,%.5f" % (lat, lon), safe="")
+    if kind == "street":
+        return "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=" + at
+    return "https://www.google.com/maps/@?api=1&map_action=map&center=%s&zoom=%d&basemap=satellite" % (
+        at, 5 if kind == "country" else 13)
+
+
+class Places:
+    """The passport's Street View marks and a "place of the day": one city you've shared with, picked once a day."""
+
+    def __init__(self, eng):
+        self.e = eng
+        self.path = None if eng.demo else os.path.join(data_dir(), "places.json")
+        d = load_json(self.path, {}) if self.path else {}
+        self.days = d.get("days", {})
+        self.lock = threading.RLock()
+        self.dirty = False
+        self.tried = 0
+        if eng.demo:
+            r = random.Random(11)
+            for i, c in enumerate(r.sample(DEMO_CITIES, 9), 1):
+                self.days[self.day(i)] = {"city": c[0], "region": c[1], "cc": c[2], "lat": c[3], "lon": c[4], "tzo": c[5] * 3600,
+                                          "country": COUNTRIES.get(c[2], {}).get("n", c[2]), "tz": None, "shared": True,
+                                          "seen": now() - i * DAY if i != 5 else None}
+
+    def save(self):
+        if not self.path or not self.dirty:
+            return
+        with self.lock:
+            for k in sorted(self.days)[:-800]:
+                self.days.pop(k)
+            obj = {"days": dict(self.days)}
+            self.dirty = False
+        save_json(self.path, obj)
+
+    @staticmethod
+    def day(back=0):
+        return (datetime.now() - timedelta(days=back)).strftime("%Y-%m-%d")
+
+    def _cities(self):
+        """Cities of real people you've met: home connections only (a VPN or server's city says nothing about them).
+        Those you actually traded data with come first."""
+        e, out = self.e, {}
+        with e.lock:
+            geos = dict(e.geo_cache)
+            geos.update((ip, m["geo"]) for ip, m in e.ipmeta.items() if m.get("geo"))
+            prof = {k: v[5] for k, v in e.plus.profiles.items()}
+            live = {p["ip"] for p in e.peer_views("all") if p["tdl"] + p["tul"] > 0}
+        for ip, g in geos.items():
+            if self.e.home and g.get("city") and g["city"].lower() == str(self.e.home.get("city") or "").lower():
+                continue     # you know your own city
+            if g.get("status") != "success" or not g.get("city") or g.get("lat") is None or g.get("proxy") or \
+                    g.get("hosting") or g.get("countryCode") not in COUNTRIES:
+                continue
+            k = (g["countryCode"], g["city"])
+            shared = ip in live or prof.get(ip_hash(ip), 0) > 0
+            if k not in out or (shared and not out[k]["shared"]):
+                out[k] = {"city": g["city"], "cc": g["countryCode"], "region": g.get("regionName") or "",
+                          "country": COUNTRIES[g["countryCode"]]["n"], "lat": g["lat"], "lon": g["lon"],
+                          "tz": g.get("timezone"), "tzo": g.get("offset"), "shared": shared}
+        return out
+
+    def today(self):
+        """Today's place, picked the first time it's asked for and then kept."""
+        key = self.day()
+        with self.lock:
+            if key in self.days:
+                return self.days[key]
+            if now() - self.tried < 15:
+                return None
+            self.tried = now()
+        cities = self._cities()
+        with self.lock:
+            if key in self.days:
+                return self.days[key]
+            recent = [self.days[d] for d in sorted(self.days)[-60:]]
+            used = {(x["cc"], x["city"]) for x in recent}
+            pool = [c for k, c in cities.items() if k not in used]
+            pool = [c for c in pool if c["shared"]] or pool
+            if not pool:
+                return None
+            r = random.Random(key)
+            last = [x["cc"] for x in recent[-14:]]
+            ccs = sorted({c["cc"] for c in pool})
+            cc = r.choice([c for c in ccs if c not in last] or ccs)   # a different country most days
+            pick = r.choice(sorted((c for c in pool if c["cc"] == cc), key=lambda c: c["city"]))
+            self.days[key] = dict(pick, seen=None)
+            self.dirty = True
+            return self.days[key]
+
+    def today_brief(self):
+        p = self.days.get(self.day())
+        return {"day": self.day(), "city": p["city"], "country": p["country"], "seen": bool(p["seen"]),
+                "streak": self.streak()} if p else None
+
+    def streak(self):
+        """Days in a row you went to look, up to today (today only breaks it once it's over)."""
+        n, back = 0, 0 if (self.days.get(self.day()) or {}).get("seen") else 1
+        while (self.days.get(self.day(back)) or {}).get("seen"):
+            n, back = n + 1, back + 1
+        return n
+
+    def view(self):
+        p = self.today()
+        e = self.e
+        with e.lock:
+            here = [x for x in e.peer_views("all") if p and x["cc"] == p["cc"] and x["city"] == p["city"]] if p else []
+        d = None
+        if p:
+            d = dict(p, day=self.day(), now=len(here))
+            if e.home:
+                d["dist"] = round(haversine(e.home["lat"], e.home["lon"], p["lat"], p["lon"]))
+        with self.lock:
+            hist = [dict(self.days[k], day=k) for k in sorted(self.days, reverse=True) if k != self.day()][:30]
+        with e.ach.lock:
+            sights = sorted(e.ach.sets.get("sights", ()))
+            regions = {cc: r for cc, r in e.ach.regions.items()}
+            best = e.ach.vals.get("pod_streak") or 0
+        stamps = []
+        for cc, r in sorted(regions.items(), key=lambda x: x[1].get("n", 0)):
+            c = r.get("conn") or {}
+            stamps.append({"cc": cc, "n": r.get("n"), "t": r.get("t"), "city": c.get("city"), "region": c.get("region"),
+                           "client": c.get("client"), "isp": c.get("isp"), "ip": c.get("ip"), "dist": c.get("dist"),
+                           "lat": c.get("lat"), "lon": c.get("lon"), "torrent": r.get("torrent")})
+        return {"today": d, "history": hist, "streak": self.streak(), "best": max(best, self.streak()), "sights": sights,
+                "stamps": stamps, "land": land_pct(regions),
+                "countries": [{"cc": cc, "n": c["n"], "ct": c.get("ct"), "km2": round(c.get("km2", 0)),
+                               "lat": c["ly"], "lon": c["lx"]} for cc, c in COUNTRIES.items()]}
+
+    def see(self, d):
+        """Open Street View (or the satellite map) in the default browser and remember that you looked."""
+        kind = d.get("kind") if d.get("kind") in ("street", "map", "country") else "street"
+        try:
+            lat, lon = float(d.get("lat")), float(d.get("lon"))
+        except (TypeError, ValueError):
+            return {"error": "No location known for this one."}
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):     # also refuses NaN
+            return {"error": "No location known for this one."}
+        url = maps_url(kind, lat, lon)
+        opened = True
+        if not os.environ.get("SEEDTHEWORLD_NO_OPEN"):         # tests don't need real browser tabs
+            try:
+                opened = webbrowser.open(url)
+            except Exception:
+                opened = False
+        city, cc = str(d.get("city") or "")[:80], str(d.get("cc") or "").upper()[:2]
+        streak = 0
+        with self.lock:
+            p = self.days.get(self.day())
+            if d.get("pod") and p and not p.get("seen"):
+                p["seen"] = round(now())
+                self.dirty = True
+            if d.get("pod"):
+                streak = self.streak()
+        if kind != "country" and cc in COUNTRIES:
+            with self.e.lock:
+                for ev in self.e.ach.on_sight(city, cc, streak):
+                    self.e.emit(ev.pop("k"), **ev)
+        return {"ok": True, "opened": bool(opened), "url": url, "streak": self.streak()}
+
+
 # --------------------------------------------------------------------------- web server
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
     engine = None
-    server_version = "SwarmScope/" + VERSION
+    server_version = "SeedTheWorld/" + VERSION
 
     def log_message(self, *a):
         pass
@@ -5037,7 +5313,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._json(e.plus.get((q.get("part") or [""])[0], q))
                 except QbError as x:
                     return self._json({"error": str(x)}, 502)
-            if u.path in ("/plus.js", "/plus.css"):
+            if u.path in ("/plus.js", "/plus.css", "/seed.js", "/seed.css", "/look.js"):
                 return self._file(u.path[1:], "text/javascript; charset=utf-8" if u.path.endswith("js") else
                                   "text/css; charset=utf-8")
             if u.path == "/api/achievements":
@@ -5074,7 +5350,7 @@ def parse_home(s):
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
-def message_box(text, title="SwarmScope"):
+def message_box(text, title="Seed the World"):
     if sys.platform == "win32":
         try:
             ctypes.windll.user32.MessageBoxW(None, text, title, 0x40)
@@ -5122,22 +5398,45 @@ def app_window_open():
         return True
 
 
+def backup_old_data():
+    """Before the first run under the new name, keep a copy of what SwarmScope saved."""
+    d, b = data_dir(), os.path.join(data_dir(), "backup-before-3.0")
+    if os.path.exists(b) or not os.path.exists(os.path.join(d, "achievements.json")):
+        return
+    try:
+        os.makedirs(b)
+        for n in ("achievements.json", "config.json", "plus.json", "peer-profiles.json"):
+            if os.path.exists(os.path.join(d, n)):
+                shutil.copy2(os.path.join(d, n), b)
+    except OSError:
+        pass
+
+
+def port_free(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.3)
+        return s.connect_ex(("127.0.0.1", port)) != 0
+
+
 def already_running(port):
-    """True if a SwarmScope dashboard already answers on this port."""
+    """The version of the dashboard that already answers on this port ("" if none does)."""
     try:
         with urllib.request.urlopen("http://127.0.0.1:%d/api/state" % port, timeout=2) as r:
-            return "version" in json.loads(r.read().decode("utf-8"))
+            return str(json.loads(r.read().decode("utf-8")).get("version") or "")
     except Exception:
-        return False
+        return ""
 
 
-def autostart_get():
+RUN_NAME, OLD_RUN_NAME = "Seed the World", "SwarmScope"
+
+
+def autostart_get(name=RUN_NAME):
     if sys.platform != "win32":
         return False
     import winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-            winreg.QueryValueEx(k, "SwarmScope")
+            winreg.QueryValueEx(k, name)
             return True
     except OSError:
         return False
@@ -5148,10 +5447,10 @@ def autostart_set(on):
     import winreg
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
         if on:
-            winreg.SetValueEx(k, "SwarmScope", 0, winreg.REG_SZ, '"%s" --no-browser' % sys.executable)
-        else:
+            winreg.SetValueEx(k, RUN_NAME, 0, winreg.REG_SZ, '"%s" --no-browser' % sys.executable)
+        for name in (OLD_RUN_NAME,) if on else (RUN_NAME, OLD_RUN_NAME):
             try:
-                winreg.DeleteValue(k, "SwarmScope")
+                winreg.DeleteValue(k, name)
             except OSError:
                 pass
 
@@ -5166,16 +5465,16 @@ class Tray:
         self.url, self.eng, self.srv, self.ps = url, eng, srv, pystray
         img = Image.open(os.path.join(WEB, "icon.png"))
         M = pystray.MenuItem
-        self.icon = pystray.Icon("SwarmScope", img, "SwarmScope " + VERSION, menu=pystray.Menu(
+        self.icon = pystray.Icon("SeedTheWorld", img, "Seed the World " + VERSION, menu=pystray.Menu(
             M("Open dashboard", self.open, default=True),
             M("Start with Windows", self.toggle_autostart, checked=lambda _: autostart_get()),
             pystray.Menu.SEPARATOR,
-            M("Quit SwarmScope", self.quit)))
+            M("Quit Seed the World", self.quit)))
         self.last_note = 0
         self.stopped = False
 
     def watch_window(self):
-        """The first time the dashboard window is closed, say that SwarmScope is still running: otherwise it looks
+        """The first time the dashboard window is closed, say that Seed the World is still running: otherwise it looks
         like it quit (nothing on screen, and the tray icon is often hidden under the ^ arrow)."""
         was = False
         while not self.stopped:
@@ -5187,10 +5486,10 @@ class Tray:
                 try:
                     self.icon.notify("It keeps watching from the tray (by the clock, under the ^ arrow). Right-click "
                                      "the globe icon to open the dashboard again or to quit.",
-                                     "SwarmScope is still running")
+                                     "Seed the World is still running")
                     self.eng.cfg["tray_hint_shown"] = True
                     self.eng.save_cfg()
-                    self.eng.emit("sys", msg="window closed: SwarmScope keeps running in the tray")
+                    self.eng.emit("sys", msg="window closed: Seed the World keeps running in the tray")
                 except Exception:
                     pass
             was = is_open
@@ -5211,7 +5510,7 @@ class Tray:
             return
         self.last_note = now()
         try:
-            self.icon.notify(msg, "SwarmScope kill switch")
+            self.icon.notify(msg, "Seed the World kill switch")
         except Exception:
             pass
 
@@ -5245,7 +5544,7 @@ def _fix_console():
 
 def main():
     _fix_console()
-    ap = argparse.ArgumentParser(description="SwarmScope: live qBittorrent swarm command center.")
+    ap = argparse.ArgumentParser(description="Seed the World: live qBittorrent swarm command center.")
     ap.add_argument("--qb", default=os.environ.get("QBIT_URL", "http://127.0.0.1:8080"), help="qBittorrent Web UI URL")
     ap.add_argument("--user", default=os.environ.get("QBIT_USER"), help="Web UI username")
     ap.add_argument("--password", default=os.environ.get("QBIT_PASSWORD"), help="Web UI password")
@@ -5257,7 +5556,7 @@ def main():
     ap.add_argument("--demo", action="store_true", help="simulated swarm, no qBittorrent needed")
     ap.add_argument("--no-browser", action="store_true", help="don't open the browser")
     ap.add_argument("--quiet", action="store_true", help="don't print the live connection log in this window")
-    ap.add_argument("--tray", action="store_true", help="run in the system tray (the default for SwarmScope.exe)")
+    ap.add_argument("--tray", action="store_true", help="run in the system tray (the default for SeedTheWorld.exe)")
     ap.add_argument("--browser", action="store_true", help="open the dashboard in a normal browser tab, not its own window")
     args = ap.parse_args()
     global OPEN_IN_TAB
@@ -5265,7 +5564,20 @@ def main():
     use_tray = args.tray or FROZEN
     if use_tray:
         args.quiet = True
-    if already_running(args.port):
+    ver = already_running(args.port)
+    if ver and args.demo:            # the demo never gets in the way of the real one: it takes the next free port
+        args.port = next((p for p in range(args.port + 1, args.port + 40) if port_free(p)), args.port)
+        ver = ""
+    if ver and ver != VERSION:
+        # another version is still in the tray: opening its dashboard would look like the update didn't work
+        msg = ("%s %s is still running, so this version can't start yet.\n\nRight-click its globe icon in the system tray "
+               "(by the clock, under the ^ arrow), choose Quit, then start Seed the World again." % (
+                   "SwarmScope" if ver.startswith(("1.", "2.")) else "Seed the World", ver))
+        if use_tray:
+            message_box(msg)
+            return
+        raise SystemExit(msg)
+    if ver:
         # double-clicked again: just bring up the dashboard that's already running
         if not args.no_browser:
             open_dashboard("http://127.0.0.1:%d/" % args.port)
@@ -5277,6 +5589,9 @@ def main():
     if args.demo:
         home = home or {"lat": 52.37, "lon": 4.90, "name": "Amsterdam NL", "city": "Amsterdam"}
     else:
+        backup_old_data()
+        if FROZEN and autostart_get(OLD_RUN_NAME):
+            autostart_set(True)      # "Start with Windows" was on: point it at this exe instead of the old one
         args.cfg_path = os.path.join(data_dir(), "config.json")
         args.cfg = load_json(args.cfg_path, {})
         if home:
@@ -5310,15 +5625,15 @@ def main():
     try:
         srv = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     except OSError as e:
-        msg = ("SwarmScope can't use port %d: another program is using it (%s).\n\n"
-               "Close that program, or start SwarmScope with --port and a different number." % (args.port, e))
+        msg = ("Seed the World can't use port %d: another program is using it (%s).\n\n"
+               "Close that program, or start Seed the World with --port and a different number." % (args.port, e))
         if use_tray:
             message_box(msg)
             return
         raise SystemExit(msg)
     srv.daemon_threads = True
     url = "http://127.0.0.1:%d/" % args.port
-    print("%s  SwarmScope %s%s  dashboard %s%s%s  ·  %s  ·  Ctrl+C to stop%s" % (
+    print("%s  Seed the World %s%s  dashboard %s%s%s  ·  %s  ·  Ctrl+C to stop%s" % (
         DIM, WHT, VERSION, CYN, url, DIM, "demo swarm" if args.demo else "qBittorrent " + args.qb, RST))
     if not args.demo and not args.no_geo:
         print(DIM + "  Peer IPs are looked up on ip-api.com for city/ISP data (cached 30 days). --no-geo turns that off."

@@ -2,10 +2,11 @@
 __pycache__/
 *.py[cod]
 
-# SwarmScope keeps its data in %LOCALAPPDATA%\SwarmScope, never here.
+# Seed the World keeps its data in %LOCALAPPDATA%\SwarmScope, never here.
 # These guard against copies landing in the repo by accident.
 config.json
 plus.json
+places.json
 achievements.json
 peer-profiles.json
 geo-cache.json

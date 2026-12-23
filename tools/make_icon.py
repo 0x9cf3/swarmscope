@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the SwarmScope icon (wireframe globe with traffic arcs) into web/icon.png and swarmscope.ico.
+"""Draws the Seed the World icon (wireframe globe with traffic arcs) into web/icon.png and seedtheworld.ico.
 
 Needs Pillow: python -m pip install pillow
 """
@@ -67,10 +67,10 @@ def draw():
 def main():
     big = draw()
     big.resize((256, 256), Image.LANCZOS).save(os.path.join(ROOT, "web", "icon.png"))
-    big.resize((256, 256), Image.LANCZOS).save(os.path.join(ROOT, "swarmscope.ico"),
+    big.resize((256, 256), Image.LANCZOS).save(os.path.join(ROOT, "seedtheworld.ico"),
                                                sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128),
                                                       (256, 256)])
-    print("wrote web/icon.png and swarmscope.ico")
+    print("wrote web/icon.png and seedtheworld.ico")
 
 
 if __name__ == "__main__":

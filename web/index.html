@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SWARMSCOPE · qBittorrent</title>
+<title>SEED THE WORLD · qBittorrent</title>
 <link rel="icon" type="image/png" href="/icon.png">
 <style>
 :root {
@@ -11,143 +11,145 @@
   --g: #3dff9e; --g2: #00d27a; --pink: #ff2e6a; --cyan: #2ee6ff; --orange: #ff8a1f; --yellow: #ffd23f;
   --blue: #4fb4ff; --purple: #b48cff; --dim: #5d7f8e; --text: #cfe8ef; --white: #f2fbff;
   --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
-  --termw: 420px; --chrome: #040b14;
+  --termw: min(420px, 32vw); --chrome: #040b14; --railw: 262px;
+  --soft: #a9c7d1; --faint: #4d7383; --card: rgba(5, 17, 26, .82); --page: #010509; --pop: rgba(2, 10, 17, .97); --field: #000; --track: #0c2228;
+  --head: #0a1a2b; --ong: #001a0d; --tsoft: #c8b98a; --sky1: #061424; --sky2: #010307; --shade: rgba(0,0,0,.25); --ony: #1a1400; --onp: #fff; --ono: #1a0c00;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font: 13px/1.35 var(--mono); overflow: hidden; }
 body { display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
-body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 99;
+html.scan body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 99;
   background: repeating-linear-gradient(0deg, rgba(0,0,0,0.13) 0 1px, transparent 1px 3px); mix-blend-mode: multiply; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
-::-webkit-scrollbar { width: 9px; height: 9px; } ::-webkit-scrollbar-thumb { background: #12343b; border-radius: 5px; }
+::-webkit-scrollbar { width: 9px; height: 9px; } ::-webkit-scrollbar-thumb { background: var(--track); border-radius: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
 /* top block: brand row + tab row read as one bar */
-#top { position: relative; z-index: 20; background: linear-gradient(180deg, #0a1a2b 0%, #050d17 62%, var(--chrome) 100%);
+#top { position: relative; z-index: 45; background: linear-gradient(180deg, var(--head) 0%, color-mix(in srgb, var(--head) 35%, var(--chrome)) 62%, var(--chrome) 100%);
   box-shadow: 0 10px 28px rgba(0,0,0,.5); }
 #top::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; pointer-events: none;
-  background: linear-gradient(90deg, rgba(61,255,158,.05), rgba(61,255,158,.6) 18%, rgba(46,230,255,.45) 55%, rgba(61,255,158,.05)); }
+  background: linear-gradient(90deg, rgb(from var(--g) r g b / .05), rgb(from var(--g) r g b / .6) 18%, rgb(from var(--cyan) r g b / .45) 55%, rgb(from var(--g) r g b / .05)); }
 header { display: flex; align-items: center; gap: 16px; height: 46px; padding: 0 16px; position: relative; }
-.brand { font-weight: 800; letter-spacing: 3px; font-size: 15px; color: var(--white); white-space: nowrap; text-shadow: 0 0 12px rgba(61,255,158,.35); }
-.brand b { color: var(--g); } .brand small { color: var(--dim); letter-spacing: 1px; font-weight: 400; font-size: 11px; margin-left: 6px; }
+.brand { font-weight: 800; letter-spacing: 3px; font-size: 15px; color: var(--white); white-space: nowrap; text-shadow: 0 0 12px rgb(from var(--g) r g b / .35); }
+.brand b { color: var(--g); }
 #pill { display: inline-flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 800; letter-spacing: 1.5px; color: var(--g); white-space: nowrap; text-transform: uppercase; }
 #pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; animation: blink 2s steps(1) infinite; }
 #pill.demo { color: var(--yellow); } #pill.err { color: var(--pink); }
-#torBtn { flex: 1; min-width: 0; text-align: left; padding: 6px 12px; border: 1px solid rgba(61,255,158,.13); border-radius: 7px;
+#torBtn { flex: 1; min-width: 0; text-align: left; padding: 6px 12px; border: 1px solid rgb(from var(--g) r g b / .13); border-radius: 7px;
   background: rgba(255,255,255,.025); color: var(--white); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-#torBtn:hover { border-color: rgba(61,255,158,.5); background: rgba(61,255,158,.05); }
+#torBtn:hover { border-color: rgb(from var(--g) r g b / .5); background: rgb(from var(--g) r g b / .05); }
 #torMenu { position: absolute; top: 44px; left: 280px; width: min(640px, 70vw); max-height: 70vh; overflow: auto; display: none;
   background: var(--panel); border: 1px solid var(--line2); border-radius: 8px; box-shadow: 0 10px 40px #000; z-index: 50; }
 #torMenu.open { display: block; }
 .tm { padding: 8px 12px; border-bottom: 1px solid var(--line); cursor: pointer; }
-.tm:hover, .tm.sel { background: rgba(61,255,158,.07); } .tm.sel { box-shadow: inset 3px 0 var(--g); }
+.tm:hover, .tm.sel { background: rgb(from var(--g) r g b / .07); } .tm.sel { box-shadow: inset 3px 0 var(--g); }
 .tm .n { color: var(--white); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tm .m { color: var(--dim); font-size: 11px; display: flex; gap: 12px; margin-top: 3px; }
-.bar { height: 3px; background: #0c2228; border-radius: 2px; margin-top: 4px; overflow: hidden; } .bar i { display: block; height: 100%; background: var(--g); }
+.bar { height: 3px; background: var(--track); border-radius: 2px; margin-top: 4px; overflow: hidden; } .bar i { display: block; height: 100%; background: var(--g); }
 .hstats { display: flex; gap: 16px; align-items: baseline; white-space: nowrap; font-size: 10.5px; color: var(--dim); letter-spacing: .5px; }
 .hstats b { font-size: 15px; letter-spacing: 0; } .dn { color: var(--blue); } .up { color: var(--orange); }
 #clock { color: var(--white); font-size: 13px; }
-#ksPill, .brand, #pill { flex-shrink: 0; } #torBtn { min-width: 140px; }
-@media (max-width: 1450px) { .brand small, .navr > span { display: none; } }
-@media (max-width: 1300px) { .h-dht, #clock { display: none; } header { gap: 12px; } }
-@media (max-width: 1120px) { .h-peers { display: none; } .tab { padding: 0 10px; letter-spacing: 1px; } }
-@media (max-width: 960px) { .hstats { display: none; } }
+#ksPill, .brand, #pill { flex-shrink: 0; } #torBtn { min-width: 200px; }
+/* fitAll() adds these one at a time until the bar fits, whatever the window and text size. The kill switch never goes. */
+header.h1 .h-dht, header.h1 #clock, header.h2 .h-peers, header.h3 #pill:not(.err), header.h4 #lwBtn span, header.h5 .hstats, header.h6 .brand { display: none; }
+header.h1 { gap: 12px; } header.h2 #torBtn { min-width: 140px; } header.h6 #torBtn { min-width: 60px; }
+nav.t1 .navr > span { display: none; } nav.t2 .tab { padding: 0 10px; letter-spacing: 1px; } nav.t3 .tab { padding: 0 7px; letter-spacing: .3px; } nav.t4 .tab b { display: none; }
 @keyframes blink { 50% { opacity: .55; } }
 nav#tabs { display: flex; align-items: stretch; gap: 2px; height: 36px; padding: 0 10px; overflow-x: auto; overflow-y: hidden; }
-.tab { position: relative; padding: 0 14px; color: #6f95a3; font-weight: 700; letter-spacing: 1.5px; font-size: 11px; white-space: nowrap; border-radius: 7px 7px 0 0; }
-.tab b { color: #345764; margin-right: 7px; font-weight: 800; }
+.tab { position: relative; padding: 0 14px; color: var(--soft); font-weight: 700; letter-spacing: 1.5px; font-size: 11px; white-space: nowrap; border-radius: 7px 7px 0 0; }
+.tab b { color: var(--faint); margin-right: 7px; font-weight: 800; }
 .tab:hover { color: var(--white); background: rgba(255,255,255,.035); }
-.tab.on { color: var(--g); background: linear-gradient(180deg, rgba(61,255,158,0), rgba(61,255,158,.11)); text-shadow: 0 0 10px rgba(61,255,158,.45); }
+.tab.on { color: var(--g); background: linear-gradient(180deg, rgb(from var(--g) r g b / 0), rgb(from var(--g) r g b / .11)); text-shadow: 0 0 10px rgb(from var(--g) r g b / .45); }
 .tab.on b { color: var(--g2); }
 .tab.on::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px; background: var(--g); box-shadow: 0 0 10px var(--g), 0 0 2px var(--g); }
-#bellBtn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 26px; border-radius: 6px; border: 1px solid rgba(255,214,10,.35); color: var(--yellow); background: rgba(255,214,10,.06); }
-#bellBtn:hover { border-color: var(--yellow); background: rgba(255,214,10,.14); }
+#bellBtn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 26px; border-radius: 6px; border: 1px solid rgb(from var(--yellow) r g b / .35); color: var(--yellow); background: rgb(from var(--yellow) r g b / .06); }
+#bellBtn:hover { border-color: var(--yellow); background: rgb(from var(--yellow) r g b / .14); }
 #bellBtn.mute { color: var(--dim); border-color: rgba(93,127,142,.35); background: none; } #bellBtn.mute:hover { color: var(--white); }
 #bellBtn svg { width: 15px; height: 15px; }
 .navr > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; } #bellBtn { flex-shrink: 0; }
-.navr { min-width: 0; margin-left: auto; display: flex; align-items: center; gap: 12px; font-size: 10.5px; color: #3f6170; white-space: nowrap; padding-left: 12px; }
+nav.t4 .navr { background: var(--chrome); } .navr { position: sticky; right: -10px; min-width: 0; margin-left: auto; display: flex; align-items: center; gap: 12px; font-size: 10.5px; color: var(--faint); white-space: nowrap; padding-left: 12px; }
 #lwTog kbd { font: inherit; font-weight: 400; opacity: .5; margin-left: 6px; font-size: 10px; }
 /* live wire switch next to the logo */
 .lwctl { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-#lwBtn { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px 0 7px; border-radius: 13px; border: 1px solid rgba(61,255,158,.25);
-  font-size: 10px; font-weight: 800; letter-spacing: 1.5px; color: var(--g); background: rgba(61,255,158,.06); }
-#lwBtn i { font-style: normal; font-size: 15px; line-height: 1; color: var(--white); text-shadow: 0 0 10px rgba(61,255,158,.6); transition: transform .2s; }
-#lwBtn:hover { border-color: var(--g); background: rgba(61,255,158,.12); } #lwBtn:hover i { transform: rotate(45deg); }
-#lwBtn[data-m="on"] { color: #001a0d; background: var(--g); border-color: var(--g); box-shadow: 0 0 14px rgba(61,255,158,.35); } #lwBtn[data-m="on"] i { color: #001a0d; text-shadow: none; }
+#lwBtn { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px 0 7px; border-radius: 13px; border: 1px solid rgb(from var(--g) r g b / .25);
+  font-size: 10px; font-weight: 800; letter-spacing: 1.5px; color: var(--g); background: rgb(from var(--g) r g b / .06); }
+#lwBtn i { font-style: normal; font-size: 15px; line-height: 1; color: var(--white); text-shadow: 0 0 10px rgb(from var(--g) r g b / .6); transition: transform .2s; }
+#lwBtn:hover { border-color: var(--g); background: rgb(from var(--g) r g b / .12); } #lwBtn:hover i { transform: rotate(45deg); }
+#lwBtn[data-m="on"] { color: var(--ong); background: var(--g); border-color: var(--g); box-shadow: 0 0 14px rgb(from var(--g) r g b / .35); } #lwBtn[data-m="on"] i { color: var(--ong); text-shadow: none; }
 #lwBtn[data-m="off"] { color: var(--dim); border-color: rgba(93,127,142,.35); background: none; } #lwBtn[data-m="off"] i { color: var(--dim); text-shadow: none; }
 
 /* shared focus bar */
 .fbar { display: none; align-items: center; gap: 7px; height: 30px; padding: 0 16px; overflow: hidden; white-space: nowrap;
-  background: linear-gradient(90deg, rgba(255,210,63,.11), rgba(255,210,63,.03) 55%, transparent); box-shadow: inset 0 1px 0 rgba(255,210,63,.18); }
+  background: linear-gradient(90deg, rgb(from var(--yellow) r g b / .11), rgb(from var(--yellow) r g b / .03) 55%, transparent); box-shadow: inset 0 1px 0 rgb(from var(--yellow) r g b / .18); }
 .fbar.on { display: flex; }
 .fbar .lbl { color: var(--yellow); font-size: 10px; font-weight: 800; letter-spacing: 1.5px; }
-.fchip { display: inline-flex; align-items: center; color: var(--yellow); border: 1px solid rgba(255,210,63,.5); background: rgba(255,210,63,.09); border-radius: 5px; padding: 1px 2px 1px 8px; font-size: 10.5px; font-weight: 800; letter-spacing: 1px; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.fchip { display: inline-flex; align-items: center; color: var(--yellow); border: 1px solid rgb(from var(--yellow) r g b / .5); background: rgb(from var(--yellow) r g b / .09); border-radius: 5px; padding: 1px 2px 1px 8px; font-size: 10.5px; font-weight: 800; letter-spacing: 1px; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .fchip button { color: var(--yellow); padding: 0 5px; } .fchip button:hover { color: var(--white); }
 #fCount { color: var(--yellow); font-size: 10.5px; white-space: nowrap; }
 .fclear { color: var(--dim); font-size: 10px; letter-spacing: 1px; } .fclear:hover { color: var(--white); }
-.hl, #log div.hl, #pBody tr.hl td { background: rgba(255,210,63,.13) !important; }
+.hl, #log div.hl, #pBody tr.hl td { background: rgb(from var(--yellow) r g b / .13) !important; }
 #log div.hl, .threat.hl { box-shadow: inset 2px 0 var(--yellow); } #pBody tr.hl td:first-child { box-shadow: inset 2px 0 var(--yellow); }
 [data-fx], [data-fly], [data-flycc], [data-conn-ip] { cursor: pointer; }
 .hb[data-fx]:hover .l { color: var(--yellow); } .hb[data-fx]:hover .t i { background: var(--yellow); }
-.cell[data-fx]:hover, .kpi[data-fx]:hover { border-color: var(--yellow); box-shadow: 0 0 0 1px rgba(255,210,63,.25); }
+.cell[data-fx]:hover, .kpi[data-fx]:hover { border-color: var(--yellow); box-shadow: 0 0 0 1px rgb(from var(--yellow) r g b / .25); }
 .encl [data-fx]:hover, .encn [data-fx]:hover { color: var(--yellow) !important; }
-.flink { border-bottom: 1px dotted rgba(255,210,63,.55); } .flink:hover { color: var(--yellow) !important; border-bottom-color: var(--yellow); }
+.flink { border-bottom: 1px dotted rgb(from var(--yellow) r g b / .55); } .flink:hover { color: var(--yellow) !important; border-bottom-color: var(--yellow); }
 .toast { cursor: pointer; pointer-events: auto; }
 .fhint { font-size: 10.5px; color: var(--dim); margin: 2px 0 8px; } .fhint b { color: var(--yellow); font-weight: 700; }
 
 /* live wire (terminal) */
 #work { display: grid; grid-template-columns: var(--termw) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; }
 #work.noterm { grid-template-columns: minmax(0, 1fr); } #work.noterm #term { display: none; }
-#term { position: relative; display: grid; grid-template-rows: 32px minmax(0, 1fr); min-height: 0; min-width: 0;
-  background: linear-gradient(180deg, var(--chrome), #01050a 40%); box-shadow: inset -1px 0 0 rgba(61,255,158,.12); }
+#term { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0;
+  background: linear-gradient(180deg, var(--chrome), #01050a 40%); box-shadow: inset -1px 0 0 rgb(from var(--g) r g b / .12); }
 #termGrip { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; z-index: 8; }
-#termGrip:hover, #termGrip.drag { background: linear-gradient(90deg, transparent 3px, rgba(61,255,158,.6) 3px 5px, transparent 5px); }
-.th { display: flex; align-items: center; gap: 5px; padding: 0 10px; font-size: 11px; }
+#termGrip:hover, #termGrip.drag { background: linear-gradient(90deg, transparent 3px, rgb(from var(--g) r g b / .6) 3px 5px, transparent 5px); }
+.th { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: 32px; padding: 4px 10px; font-size: 11px; }
 .th .t { color: var(--g); font-weight: 800; letter-spacing: 1.5px; margin-right: auto; white-space: nowrap; }
 #log { overflow-y: auto; overflow-x: hidden; padding: 4px 10px 8px; font-size: 12px; line-height: 1.55; }
 #log div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 3px; }
-#log div:hover { background: rgba(46,230,255,.06); white-space: normal; }
-#log .l-d { color: #a3c2cd; } #log .lgo { cursor: pointer; } #log .lgo:hover { text-decoration: underline; } #log .l-t { color: #4d7383; }
+#log div:hover { background: rgb(from var(--cyan) r g b / .06); white-space: normal; }
+#log .l-d { color: var(--soft); } #log .lgo { cursor: pointer; } #log .lgo:hover { text-decoration: underline; } #log .l-t { color: var(--faint); }
 #term.narrow #log .l-t { display: none; }
 
 /* layout */
 .chip { padding: 2px 8px; border: 1px solid var(--line2); border-radius: 4px; color: var(--dim); font-size: 10.5px; }
 .chip:hover { border-color: var(--g); color: var(--white); }
-.chip.on { color: #001a0d; background: var(--g); border-color: var(--g); font-weight: 700; }
-.l-t { color: #2d4a57; margin-right: 6px; } .l-g { color: var(--g); font-weight: 700; } .l-p { color: var(--pink); font-weight: 700; }
+.chip.on { color: var(--ong); background: var(--g); border-color: var(--g); font-weight: 700; }
+.l-t { color: var(--faint); margin-right: 6px; } .l-g { color: var(--g); font-weight: 700; } .l-p { color: var(--pink); font-weight: 700; }
 .l-ip { color: var(--blue); cursor: pointer; } .l-ip:hover { text-decoration: underline; } .l-w { color: var(--white); }
 .l-d { color: var(--dim); } .l-pu { color: var(--purple); } .l-c { color: var(--cyan); } .l-y { color: var(--yellow); font-weight: 700; }
 .l-o { color: var(--orange); } .tag { font-weight: 700; } .tag.plain { color: var(--pink); } .tag.enc { color: var(--g); } .tag.hs { color: var(--yellow); }
 .lat1 { color: var(--g); } .lat2 { color: var(--yellow); } .lat3 { color: var(--orange); } .lat4 { color: var(--pink); }
-#view { position: relative; min-height: 0; overflow: hidden; background: radial-gradient(ellipse at 60% 40%, #061424, #010307 70%); }
+#view { position: relative; min-height: 0; overflow: hidden; background: radial-gradient(ellipse at 60% 40%, var(--sky1), var(--sky2) 70%); }
 #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #cv.grab { cursor: grab; } #cv.grabbing { cursor: grabbing; } #cv.cross { cursor: crosshair; } #cv.pointer { cursor: pointer; }
-.hview { position: absolute; inset: 0; overflow: auto; padding: 16px 18px 40px; display: none; background: rgba(1,5,9,.97); }
+.hview { position: absolute; inset: 0; overflow: auto; padding: 16px 18px 40px; display: none; background: var(--page); }
 .hview.on { display: block; }
-#ksPill { font-size: 11px; font-weight: 800; letter-spacing: 1.5px; padding: 6px 12px; border-radius: 6px; border: 1px solid rgba(255,46,106,.55); color: var(--pink); white-space: nowrap; background: rgba(255,46,106,.06); }
+#ksPill { font-size: 11px; font-weight: 800; letter-spacing: 1.5px; padding: 6px 12px; border-radius: 6px; border: 1px solid rgb(from var(--pink) r g b / .55); color: var(--pink); white-space: nowrap; background: rgb(from var(--pink) r g b / .06); }
 #ksPill:hover { filter: brightness(1.25); }
-#ksPill.armed { color: #001a0d; background: var(--g); border-color: var(--g); box-shadow: 0 0 16px rgba(61,255,158,.45); }
-#ksPill.trip { color: #fff; background: var(--pink); border-color: var(--pink); animation: blink 1s steps(1) infinite; }
+#ksPill.armed { color: var(--ong); background: var(--g); border-color: var(--g); box-shadow: 0 0 16px rgb(from var(--g) r g b / .45); }
+#ksPill.trip { color: var(--onp); background: var(--pink); border-color: var(--pink); animation: blink 1s steps(1) infinite; }
 [data-tip] { cursor: help; } button[data-tip], tr[data-tip], .ach[data-tip] { cursor: pointer; }
 .u { text-decoration: underline dotted #2f5d69; text-underline-offset: 3px; }
 
 /* overlays */
 .encrow { display: grid; grid-template-columns: 96px 1fr auto; gap: 12px; align-items: center; }
 .ring { width: 92px; height: 92px; border-radius: 50%; display: grid; place-items: center; }
-.ring > div { width: 70px; height: 70px; border-radius: 50%; background: #03101a; display: grid; place-items: center; text-align: center; }
+.ring > div { width: 70px; height: 70px; border-radius: 50%; background: var(--pop); display: grid; place-items: center; text-align: center; }
 .ring b { font-size: 18px; color: var(--white); display: block; } .ring small { font-size: 8.5px; color: var(--dim); letter-spacing: 1px; }
 .encl div { margin: 3px 0; white-space: nowrap; } .encl .sub { color: var(--dim); padding-left: 12px; }
 .encn { text-align: right; } .encn div { margin: 3px 0; font-weight: 800; } .big { font-size: 18px; line-height: 1.05; }
 .ebar { height: 9px; margin: 10px 0; border-radius: 2px; overflow: hidden; display: flex; background: var(--pink); }
-.ebar i { background: var(--g); display: block; border-right: 2px solid #03101a; }
+.ebar i { background: var(--g); display: block; border-right: 2px solid var(--pop); }
 .cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
-.cell { border: 1px solid var(--line); border-radius: 5px; padding: 5px 7px; background: rgba(0,0,0,.25); }
+.cell { border: 1px solid var(--line); border-radius: 5px; padding: 5px 7px; background: var(--shade); }
 .cell b { font-size: 16px; display: block; color: var(--white); } .cell span { color: var(--dim); font-size: 9.5px; letter-spacing: .5px; }
 .shield { line-height: 1.7; } .shield .s { font-weight: 800; padding: 1px 6px; border-radius: 3px; }
-.shield .ok { background: var(--g); color: #001a0d; } .shield .bad { background: var(--pink); color: #fff; } .shield .unk { background: #355; color: #fff; }
-#legend { position: absolute; right: 12px; bottom: 10px; font-size: 10.5px; color: var(--dim); text-align: right; pointer-events: none; z-index: 4; line-height: 1.6; }
+.shield .ok { background: var(--g); color: var(--ong); } .shield .bad { background: var(--pink); color: var(--onp); } .shield .unk { background: #355; color: #fff; }
+#legend { position: absolute; right: 12px; bottom: 10px; font-size: 10.5px; color: var(--dim); text-align: right; pointer-events: none; z-index: 4; line-height: 1.6;} #legend.l1 .lgh, #legend.l2 { display: none; }
 #legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 4px 0 10px; vertical-align: -1px; }
-#tip { position: fixed; pointer-events: none; z-index: 90; display: none; background: rgba(2,10,18,.97); border: 1px solid var(--line2);
+#tip { position: fixed; pointer-events: none; z-index: 90; display: none; background: var(--pop); border: 1px solid var(--line2);
   border-radius: 6px; padding: 8px 10px; font-size: 11.5px; line-height: 1.5; box-shadow: 0 6px 24px #000; max-width: 380px; }
 #tip .h { color: var(--white); font-weight: 800; font-size: 12.5px; letter-spacing: .5px; margin-bottom: 2px; } #tip .cc { display: inline-block; padding: 0 4px; margin-right: 6px; border: 1px solid var(--g); color: var(--g); border-radius: 3px; font-size: 10px; }
 #err { position: absolute; inset: 0; display: none; place-items: center; z-index: 30; background: rgba(1,4,8,.8); }
@@ -155,30 +157,30 @@ nav#tabs { display: flex; align-items: stretch; gap: 2px; height: 36px; padding:
 #err > div > b { color: var(--pink); display: block; margin-bottom: 6px; letter-spacing: 2px; }
 #toasts { position: absolute; top: 10px; right: 12px; z-index: 40; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
 .toast { background: rgba(20,16,0,.95); border: 1px solid var(--yellow); border-radius: 6px; padding: 8px 12px; min-width: 260px; max-width: 380px;
-  box-shadow: 0 0 22px rgba(255,210,63,.35); animation: tin .35s ease-out; transition: opacity .7s ease-in, transform .7s ease-in; }
+  box-shadow: 0 0 22px rgb(from var(--yellow) r g b / .35); animation: tin .35s ease-out; transition: opacity .7s ease-in, transform .7s ease-in; }
 .toast.hold .tbar { animation-play-state: paused; } .toast.open .tbar { display: none; }
 .toast.open { width: 360px; cursor: default; }
-.tx { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,214,10,.2); font-size: 11.5px; color: #d8cfae; }
+.toast .tx { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgb(from var(--yellow) r g b / .2); font-size: 11.5px; color: var(--tsoft); }
 .tx-c { color: var(--dim); font-size: 10px; letter-spacing: 1.5px; }
 .tx-l { display: flex; gap: 6px; margin: 6px 0 4px; }
 .tx .kv { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 2px 8px; margin-top: 6px; } .tx .kv > div:nth-child(odd) { color: var(--dim); }
 .tx .kv > div:nth-child(even) { color: var(--white); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tx-n { margin-top: 8px; color: #c8b98a; } .tx-n b { color: var(--white); } .tx-n .pbar { margin-top: 5px; }
+.tx-n { margin-top: 8px; color: var(--tsoft); } .tx-n b { color: var(--white); } .tx-n .pbar { margin-top: 5px; }
 .tx-b { display: flex; gap: 6px; margin-top: 10px; }
-.tx-b button { flex: 1; padding: 5px 0; border-radius: 5px; border: 1px solid rgba(255,214,10,.4); color: var(--yellow); font-size: 10px; font-weight: 800; letter-spacing: 1px; }
-.tx-b button:hover { background: rgba(255,214,10,.14); } .tx-b button[data-ta="close"] { flex: 0 0 auto; padding: 5px 10px; color: var(--dim); border-color: rgba(93,127,142,.4); }
+.tx-b button { flex: 1; padding: 5px 0; border-radius: 5px; border: 1px solid rgb(from var(--yellow) r g b / .4); color: var(--yellow); font-size: 10px; font-weight: 800; letter-spacing: 1px; }
+.tx-b button:hover { background: rgb(from var(--yellow) r g b / .14); } .tx-b button[data-ta="close"] { flex: 0 0 auto; padding: 5px 10px; color: var(--dim); border-color: rgba(93,127,142,.4); }
 .toast.fade { opacity: 0; transform: translateY(-10px); pointer-events: none; }
 .toast .tbar { height: 2px; margin: 7px -12px -8px; background: currentColor; opacity: .35; transform-origin: left; animation: tbar 5s linear forwards; }
 @keyframes tbar { to { transform: scaleX(0); } }
 .toast .a { color: var(--yellow); font-weight: 800; font-size: 10px; letter-spacing: 2px; } .toast .n { color: var(--white); font-weight: 800; font-size: 14px; }
-.toast .d { color: #c8b98a; font-size: 11px; }
-.toast.red { background: rgba(30,0,8,.96); border-color: var(--pink); box-shadow: 0 0 22px rgba(255,46,106,.4); } .toast.red .a { color: var(--pink); } .toast.red .d { color: #f3a9bd; }
-.toast.green { background: rgba(0,24,12,.96); border-color: var(--g); box-shadow: 0 0 22px rgba(61,255,158,.3); } .toast.green .a { color: var(--g); } .toast.green .d { color: #9fd9bb; }
-.toast.cyan { background: rgba(0,18,24,.96); border-color: var(--cyan); box-shadow: 0 0 22px rgba(46,230,255,.3); } .toast.cyan .a { color: var(--cyan); } .toast.cyan .d { color: #9fcfd9; }
+.toast .d { color: var(--tsoft); font-size: 11px; }
+.toast.red { background: rgba(30,0,8,.96); border-color: var(--pink); box-shadow: 0 0 22px rgb(from var(--pink) r g b / .4); } .toast.red .a { color: var(--pink); } .toast.red .d { color: #f3a9bd; }
+.toast.green { background: rgba(0,24,12,.96); border-color: var(--g); box-shadow: 0 0 22px rgb(from var(--g) r g b / .3); } .toast.green .a { color: var(--g); } .toast.green .d { color: #9fd9bb; }
+.toast.cyan { background: rgba(0,18,24,.96); border-color: var(--cyan); box-shadow: 0 0 22px rgb(from var(--cyan) r g b / .3); } .toast.cyan .a { color: var(--cyan); } .toast.cyan .d { color: #9fcfd9; }
 @keyframes tin { from { transform: translateX(40px); opacity: 0; } } @keyframes tout { to { opacity: 0; transform: translateY(-10px); } }
 
 /* drawer */
-#drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(480px, 92%); background: rgba(2,9,15,.97); border-left: 1px solid var(--line2);
+#drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(480px, 92%); background: var(--pop); border-left: 1px solid var(--line2);
   transform: translateX(105%); transition: transform .25s ease; z-index: 35; overflow-y: auto; padding: 14px 16px 30px; box-shadow: -20px 0 50px rgba(0,0,0,.6); }
 #drawer.open { transform: none; }
 #drawer .x { position: sticky; top: 0; float: right; color: var(--dim); font-size: 18px; padding: 0 4px; } #drawer .x:hover { color: var(--white); }
@@ -191,46 +193,46 @@ nav#tabs { display: flex; align-items: stretch; gap: 2px; height: 36px; padding:
 .kv > div:nth-child(odd) { color: var(--dim); } .kv > div:nth-child(even) { color: var(--white); word-break: break-word; }
 .flagl div { font-size: 12px; margin: 2px 0; } .flagl b { display: inline-block; width: 20px; color: var(--yellow); }
 .dbtn { margin-top: 10px; padding: 5px 10px; border: 1px solid var(--g); border-radius: 5px; color: var(--g); font-weight: 700; font-size: 11px; }
-.dbtn:hover { background: rgba(61,255,158,.12); }
-pre.raw { background: #000; border: 1px solid var(--line); padding: 8px; font-size: 11px; color: #9fd; max-height: 340px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+.dbtn:hover { background: rgb(from var(--g) r g b / .12); }
+pre.raw { background: var(--field); border: 1px solid var(--line); padding: 8px; font-size: 11px; color: var(--soft); max-height: 340px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
 canvas.spark { width: 100%; height: 70px; display: block; background: #000c12; border: 1px solid var(--line); border-radius: 4px; }
 
 /* shared panels */
 h3.sect { color: var(--g); letter-spacing: 2px; font-size: 12px; margin: 26px 0 4px; border-bottom: 1px solid var(--line); padding-bottom: 5px; }
 h3.sect:first-child { margin-top: 0; }
 p.sd { color: var(--dim); font-size: 11.5px; margin: 0 0 10px; }
-.card, .np { border: 1px solid var(--line2); border-radius: 8px; padding: 12px 14px; background: rgba(4,14,22,.82); min-width: 0; }
+.card, .np { border: 1px solid var(--line2); border-radius: 8px; padding: 12px 14px; background: var(--card); min-width: 0; }
 .card h4, .np h4 { margin: 0 0 4px; color: var(--g); font-size: 10.5px; letter-spacing: 2px; display: flex; align-items: center; gap: 8px; }
 .card h4 .r, .np h4 .r { margin-left: auto; letter-spacing: 0; }
 .np .sub, .card .sub { color: var(--dim); font-size: 11px; margin: 0 0 10px; }
 .btn { padding: 4px 10px; border: 1px solid var(--line2); border-radius: 5px; font-size: 11px; font-weight: 700; color: var(--text); white-space: nowrap; }
 .btn:hover { border-color: var(--g); color: var(--white); }
-.btn.red { border-color: var(--pink); color: var(--pink); } .btn.red:hover { background: rgba(255,46,106,.14); }
-.btn.yel { border-color: var(--yellow); color: var(--yellow); } .btn.yel:hover { background: rgba(255,210,63,.1); }
-select { background: #000; color: var(--white); border: 1px solid var(--line2); border-radius: 5px; font: inherit; font-size: 11.5px; padding: 3px 6px; max-width: 100%; }
+.btn.red { border-color: var(--pink); color: var(--pink); } .btn.red:hover { background: rgb(from var(--pink) r g b / .14); }
+.btn.yel { border-color: var(--yellow); color: var(--yellow); } .btn.yel:hover { background: rgb(from var(--yellow) r g b / .1); }
+select { background: var(--field); color: var(--white); border: 1px solid var(--line2); border-radius: 5px; font: inherit; font-size: 11.5px; padding: 3px 6px; max-width: 100%; }
 .toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; user-select: none; padding: 5px 0; }
-.toggle .sw { flex: none; width: 34px; height: 18px; border-radius: 9px; background: #14262d; position: relative; border: 1px solid var(--line2); margin-top: 1px; }
+.toggle .sw { flex: none; width: 34px; height: 18px; border-radius: 9px; background: var(--track); position: relative; border: 1px solid var(--line2); margin-top: 1px; }
 .toggle .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #6f909c; transition: left .15s; }
-.toggle.on .sw { background: var(--g2); border-color: var(--g2); } .toggle.on .sw::after { left: 18px; background: #001a0d; }
+.toggle.on .sw { background: var(--g2); border-color: var(--g2); } .toggle.on .sw::after { left: 18px; background: var(--ong); }
 .toggle .tx b { color: var(--white); font-weight: 700; } .toggle .tx div { color: var(--dim); font-size: 11px; }
 .kv { display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 4px 14px; font-size: 12px; }
 .kv > div:nth-child(odd) { color: var(--dim); } .kv > div:nth-child(even) { color: var(--white); word-break: break-word; }
 
 /* peers view */
 .toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
-.toolbar input { background: #000; border: 1px solid var(--line2); color: var(--white); font: inherit; padding: 5px 9px; border-radius: 5px; width: 260px; }
+.toolbar input { background: var(--field); border: 1px solid var(--line2); color: var(--white); font: inherit; padding: 5px 9px; border-radius: 5px; width: 260px; }
 .twrap { overflow-x: auto; }
 table.pt { border-collapse: collapse; font-size: 11.5px; width: 100%; }
 table.pt.fixed { table-layout: fixed; width: auto; }
-table.pt th { text-align: left; color: var(--g); font-size: 10px; letter-spacing: 1px; padding: 6px 8px; border-bottom: 1px solid var(--line2); cursor: pointer; white-space: nowrap; position: sticky; top: -16px; background: #010509; overflow: hidden; text-overflow: ellipsis; z-index: 2; }
+table.pt th { text-align: left; color: var(--g); font-size: 10px; letter-spacing: 1px; padding: 6px 8px; border-bottom: 1px solid var(--line2); cursor: pointer; white-space: nowrap; position: sticky; top: -16px; background: var(--page); overflow: hidden; text-overflow: ellipsis; z-index: 2; }
 table.pt th.s::after { content: " ▾"; } table.pt th.s.asc::after { content: " ▴"; }
 table.pt th .rg { position: absolute; right: 0; top: 0; bottom: 0; width: 8px; cursor: col-resize; }
 table.pt th .rg::after { content: ""; position: absolute; right: 3px; top: 5px; bottom: 5px; width: 1px; background: var(--line2); }
 table.pt th .rg:hover::after, table.pt th .rg.drag::after { background: var(--g); width: 2px; }
 table.pt td { padding: 4px 8px; border-bottom: 1px solid rgba(13,52,56,.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-table.pt tbody tr:hover td { background: rgba(46,230,255,.06); cursor: pointer; }
+table.pt tbody tr:hover td { background: rgb(from var(--cyan) r g b / .06); cursor: pointer; }
 td.r, th.r { text-align: right; }
-.mini { display: inline-block; width: 40px; height: 5px; background: #0c2228; border-radius: 2px; vertical-align: 1px; margin-right: 5px; } .mini i { display: block; height: 100%; border-radius: 2px; }
+.mini { display: inline-block; width: 40px; height: 5px; background: var(--track); border-radius: 2px; vertical-align: 1px; margin-right: 5px; } .mini i { display: block; height: 100%; border-radius: 2px; }
 .bdg { font-size: 9.5px; font-weight: 800; letter-spacing: .5px; padding: 0 4px; border-radius: 3px; border: 1px solid; margin-left: 4px; }
 
 /* security */
@@ -239,15 +241,15 @@ td.r, th.r { text-align: right; }
 .posrow { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; margin: 6px 0 10px; }
 .counts { display: grid; grid-template-columns: repeat(2, auto); gap: 4px 16px; font-size: 12px; width: max-content; }
 .st { display: inline-block; font-size: 9.5px; font-weight: 900; letter-spacing: 1px; padding: 2px 0; border-radius: 3px; text-align: center; width: 64px; }
-.st.pass { background: var(--g); color: #001a0d; } .st.warn { background: var(--yellow); color: #1a1400; } .st.fail { background: var(--pink); color: #fff; } .st.info { background: #24414b; color: #cfe8ef; }
+.st.pass { background: var(--g); color: var(--ong); } .st.warn { background: var(--yellow); color: var(--ony); } .st.fail { background: var(--pink); color: var(--onp); } .st.info { background: #24414b; color: #cfe8ef; }
 .chk { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
 .chk:last-child { border-bottom: 0; }
 .chk .t { color: var(--white); font-weight: 800; } .chk .t small { color: var(--dim); font-weight: 400; margin-left: 8px; font-size: 10.5px; }
-.chk .d { color: #a9c7d1; font-size: 12px; margin-top: 2px; } .chk .f { color: var(--yellow); font-size: 11.5px; margin-top: 4px; }
+.chk .d { color: var(--soft); font-size: 12px; margin-top: 2px; } .chk .f { color: var(--yellow); font-size: 11.5px; margin-top: 4px; }
 .bigbtn { width: 100%; padding: 12px 18px; border-radius: 7px; font-weight: 900; letter-spacing: 3px; font-size: 14px; border: 2px solid var(--g); color: var(--g); margin: 4px 0 10px; }
-.bigbtn:hover { background: rgba(61,255,158,.08); }
-.bigbtn.on { background: var(--g); color: #001a0d; box-shadow: 0 0 22px rgba(61,255,158,.45); }
-.bigbtn.trip { background: var(--pink); border-color: var(--pink); color: #fff; box-shadow: 0 0 22px rgba(255,46,106,.5); }
+.bigbtn:hover { background: rgb(from var(--g) r g b / .08); }
+.bigbtn.on { background: var(--g); color: var(--ong); box-shadow: 0 0 22px rgb(from var(--g) r g b / .45); }
+.bigbtn.trip { background: var(--pink); border-color: var(--pink); color: var(--onp); box-shadow: 0 0 22px rgb(from var(--pink) r g b / .5); }
 .ksl { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 5px 12px; font-size: 12px; margin-bottom: 8px; }
 .ksl > div { min-width: 0; overflow-wrap: anywhere; } .ksl select { width: 100%; }
 .ksl > div:nth-child(odd) { color: var(--dim); }
@@ -257,26 +259,26 @@ td.r, th.r { text-align: right; }
 .threat { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
 
 /* world view: mode switch + side panel */
-#wmodes { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: none; z-index: 6; background: rgba(3,12,20,.82);
-  border: 1px solid rgba(61,255,158,.16); border-radius: 9px; padding: 3px; gap: 2px; box-shadow: 0 6px 20px rgba(0,0,0,.45); }
-#view.world #wmodes { display: flex; } #view.world:not(.norail) #wmodes { left: calc((100% - 262px) / 2); }
+#wmodes { position: absolute; top: 10px; left: 8px; right: 8px; width: fit-content; margin: 0 auto; flex-wrap: wrap; justify-content: center; display: none; z-index: 6; background: var(--card);
+  border: 1px solid rgb(from var(--g) r g b / .16); border-radius: 9px; padding: 3px; gap: 2px; box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+#view.world #wmodes { display: flex; } #view.world:not(.norail) #wmodes { right: calc(var(--railw) + 8px); } #wmodes.m1 kbd { display: none; }
 #wmodes button { padding: 4px 12px; font-size: 11px; font-weight: 800; letter-spacing: 1.5px; color: var(--dim); border-radius: 6px; white-space: nowrap; }
-#wmodes button:hover { color: var(--white); } #wmodes button.on { color: #001a0d; background: var(--g); }
+#wmodes button:hover { color: var(--white); } #wmodes button.on { color: var(--ong); background: var(--g); }
 #wmodes button kbd { font: inherit; font-weight: 400; opacity: .5; margin-left: 6px; font-size: 10px; }
-#wmodes .sep { width: 1px; background: rgba(61,255,158,.15); margin: 3px 4px; }
-#rail { position: absolute; top: 0; right: 0; bottom: 0; width: 262px; overflow-y: auto; padding: 10px 10px 10px 0; display: none; z-index: 5; }
+#wmodes .sep { width: 1px; background: rgb(from var(--g) r g b / .15); margin: 3px 4px; }
+#rail { position: absolute; top: 0; right: 0; bottom: 0; width: var(--railw); overflow-y: auto; padding: 10px 10px 10px 0; display: none; z-index: 5; }
 #view.world #rail { display: block; } #view.world.norail #rail { display: none; }
-#view.world:not(.norail) #cv { width: calc(100% - 262px); }
-#view.world:not(.norail) #toasts, #view.world:not(.norail) #legend { right: 274px; }
-.rc { border: 1px solid rgba(61,255,158,.12); border-radius: 9px; background: rgba(3,12,20,.8); padding: 9px 11px; margin-bottom: 8px; }
-.rc[data-goview]:hover, .rc[data-fx]:hover { border-color: rgba(61,255,158,.45); cursor: pointer; } .rc.bad { border-color: rgba(255,46,106,.5); }
+#view.world:not(.norail) #cv { width: calc(100% - var(--railw)); }
+#view.world:not(.norail) #toasts, #view.world:not(.norail) #legend { right: calc(var(--railw) + 12px); }
+.rc { border: 1px solid rgb(from var(--g) r g b / .12); border-radius: 9px; background: var(--card); padding: 9px 11px; margin-bottom: 8px; }
+.rc[data-goview]:hover, .rc[data-fx]:hover { border-color: rgb(from var(--g) r g b / .45); cursor: pointer; } .rc.bad { border-color: rgb(from var(--pink) r g b / .5); }
 .rh { display: flex; justify-content: space-between; font-size: 10px; font-weight: 800; letter-spacing: 1.5px; color: var(--g); margin-bottom: 6px; }
 .rh span { color: var(--dim); font-weight: 400; letter-spacing: .5px; }
 .rgrade { display: flex; gap: 12px; align-items: center; font-size: 11.5px; } .rgrade b { font-size: 34px; line-height: 1; }
 .rtr { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; }
 .renc { font-size: 11px; } .renc b { font-size: 22px; color: var(--white); margin-right: 6px; }
 .rr { display: grid; grid-template-columns: minmax(0, 1fr) 64px 26px; gap: 6px; align-items: center; font-size: 11px; padding: 2px 0; }
-.rr .l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .rr .t { height: 4px; background: #0c2228; border-radius: 2px; overflow: hidden; }
+.rr .l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .rr .t { height: 4px; background: var(--track); border-radius: 2px; overflow: hidden; }
 .rr .t i { display: block; height: 100%; background: var(--cyan); } .rr .v { text-align: right; color: var(--white); }
 .rr:hover .l { color: var(--yellow); } .rr:hover .t i { background: var(--yellow); }
 .rrank { display: flex; gap: 10px; align-items: center; font-size: 11px; } .rrank b { color: var(--white); font-size: 13px; }
@@ -284,11 +286,11 @@ td.r, th.r { text-align: right; }
 
 /* security tab */
 .sstrip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 4px 0 12px; }
-.stile { border: 1px solid var(--line2); border-radius: 10px; padding: 12px 14px; background: linear-gradient(180deg, rgba(10,28,40,.85), rgba(4,14,22,.85)); cursor: pointer; min-width: 0; }
+.stile { border: 1px solid var(--line2); border-radius: 10px; padding: 12px 14px; background: var(--card); cursor: pointer; min-width: 0; }
 .stile:hover { border-color: var(--g); }
 .stile .b { font-size: 30px; font-weight: 900; color: var(--white); line-height: 1; }
 .stile .lb { font-size: 10.5px; letter-spacing: 2px; color: var(--dim); margin-top: 7px; font-weight: 800; }
-.stile .sb { font-size: 11px; color: #8fb6c4; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stile .sb { font-size: 11px; color: var(--soft); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stile.ok { box-shadow: inset 3px 0 var(--g); } .stile.ok .b { color: var(--g); }
 .stile.bad { box-shadow: inset 3px 0 var(--pink); } .stile.bad .b { color: var(--pink); }
 .stile.warn { box-shadow: inset 3px 0 var(--yellow); } .stile.warn .b { color: var(--yellow); }
@@ -296,10 +298,10 @@ td.r, th.r { text-align: right; }
 /* security: main content on the left, threats pinned in the right third */
 .seclay { display: grid; grid-template-columns: minmax(0, 2fr) minmax(330px, 1fr); gap: 16px; align-items: start; }
 .secthr { position: sticky; top: -16px; max-height: calc(var(--secvh, 100vh) - 4px); overflow: auto; padding: 14px 12px 14px 14px; margin-top: -16px;
-  border-left: 1px solid rgba(255,46,106,.25); background: linear-gradient(180deg, rgba(30,0,10,.35), rgba(4,10,16,.2)); scrollbar-width: thin; }
+  border-left: 1px solid rgb(from var(--pink) r g b / .25); background: linear-gradient(180deg, rgb(from var(--pink) r g b / .06), transparent); scrollbar-width: thin; }
 .secthr .card { margin-bottom: 12px; } .secthr.flash { animation: thrflash 1.2s ease-out; }
 @keyframes thrflash { 0% { box-shadow: inset 0 0 0 2px var(--pink); } 100% { box-shadow: inset 0 0 0 2px transparent; } }
-.secmain .sstrip { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.secmain .sstrip { grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); }
 .secmain .sg2 { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
 @media (max-width: 1100px) { .seclay { grid-template-columns: minmax(0, 1fr); } .secthr { position: static; max-height: none; margin-top: 0; border-left: 0; } }
 .sg2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(390px, 1fr)); gap: 12px; align-items: start; }
@@ -322,36 +324,36 @@ td.r, th.r { text-align: right; }
 .rankhex { width: 74px; height: 82px; font-size: 26px; }
 .rank-n { font-size: 28px; font-weight: 900; color: var(--white); letter-spacing: 1px; }
 .asum { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin: 12px 0 6px; }
-.asum > div { border: 1px solid var(--line2); border-radius: 8px; padding: 10px 12px; background: rgba(6,20,30,.7); }
+.asum > div { border: 1px solid var(--line2); border-radius: 8px; padding: 10px 12px; background: var(--card); }
 .asum > div > b { display: block; font-size: 22px; color: var(--white); } .asum > div > span { color: var(--dim); font-size: 10.5px; letter-spacing: 1px; }
 .tiers { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11px; color: var(--dim); margin: 10px 0 0; align-items: center; }
 .tiers span { display: inline-flex; align-items: center; gap: 6px; }
 .tiers .hex { width: 18px; height: 20px; font-size: 9px; }
 .latest { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; }
 .lach { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px; align-items: start; padding: 9px 11px; border-radius: 8px; cursor: pointer;
-  border: 1px solid rgba(255,214,10,.22); background: linear-gradient(135deg, rgba(255,214,10,.07), rgba(4,14,22,.85) 60%); }
+  border: 1px solid rgb(from var(--yellow) r g b / .22); background: linear-gradient(135deg, rgb(from var(--yellow) r g b / .07), transparent 60%), var(--card); }
 .lach:hover { border-color: var(--yellow); }
 .lach .n { color: var(--white); font-weight: 800; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lach .c { color: var(--yellow); font-size: 10px; letter-spacing: 1px; margin-top: 1px; }
-.lach .d { color: #a9c7d1; font-size: 11px; margin-top: 3px; } .lach .v { color: var(--dim); font-size: 10.5px; margin-top: 2px; }
+.lach .d { color: var(--soft); font-size: 11px; margin-top: 3px; } .lach .v { color: var(--dim); font-size: 10.5px; margin-top: 2px; }
 .agrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 8px; }
-.ach { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 11px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 11px; background: rgba(4,14,22,.82); cursor: pointer; }
-.ach:hover { border-color: var(--g); background: rgba(8,26,36,.9); }
-.ach.none .n { color: #8aa5ae; }
+.ach { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 11px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 11px; background: var(--card); cursor: pointer; }
+.ach:hover { border-color: var(--g); background: var(--card); }
+.ach.none .n { color: var(--soft); }
 .hex { width: 44px; height: 48px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); display: grid; place-items: center; font-size: 15px; font-weight: 900; color: #000; flex: none; }
 .bronze { background: linear-gradient(135deg, #f0a35e, #8a4f1c); } .silver { background: linear-gradient(135deg, #f2f6f8, #7d8f99); }
 .gold { background: linear-gradient(135deg, #ffe680, #c78b00); } .platinum { background: linear-gradient(135deg, #b9fff3, #4fa9ff); }
-.diamond { background: linear-gradient(135deg, #ffffff, #9ef3ff 45%, #c9a0ff); } .locked { background: #16262c; color: #4d6a74; }
+.diamond { background: linear-gradient(135deg, #ffffff, #9ef3ff 45%, #c9a0ff); } .locked { background: var(--track); color: var(--faint); }
 .ach .n { color: var(--white); font-weight: 800; } .ach .c { color: var(--dim); font-size: 10px; letter-spacing: 1px; }
-.ach .nx { color: #a9c7d1; font-size: 11px; margin-top: 3px; } .ach .w { color: var(--yellow); font-size: 10.5px; margin-top: 4px; }
-.pbar { height: 5px; background: #0c2228; border-radius: 3px; overflow: hidden; margin-top: 6px; } .pbar i { display: block; height: 100%; background: var(--cyan); border-radius: 3px; }
+.ach .nx { color: var(--soft); font-size: 11px; margin-top: 3px; } .ach .w { color: var(--yellow); font-size: 10.5px; margin-top: 4px; }
+.pbar { height: 5px; background: var(--track); border-radius: 3px; overflow: hidden; margin-top: 6px; } .pbar i { display: block; height: 100%; background: var(--cyan); border-radius: 3px; }
 .pv { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--dim); margin-top: 3px; gap: 8px; }
-.pips { display: flex; gap: 3px; margin-top: 6px; } .pips i { width: 18px; height: 4px; border-radius: 2px; background: #1b2a30; }
-.bar { height: 4px; background: #0c2228; border-radius: 2px; margin-top: 6px; overflow: hidden; } .bar i { display: block; height: 100%; background: var(--g); }
+.pips { display: flex; gap: 3px; margin-top: 6px; } .pips i { width: 18px; height: 4px; border-radius: 2px; } :where(.pips i) { background: var(--track); }
+.bar { height: 4px; background: var(--track); border-radius: 2px; margin-top: 6px; overflow: hidden; } .bar i { display: block; height: 100%; background: var(--g); }
 #modal { position: fixed; inset: 0; background: rgba(0,3,6,.78); display: none; place-items: center; z-index: 80; }
 #modal.on { display: grid; }
-#modal .box { width: min(780px, 94vw); max-height: 88vh; overflow: auto; background: #030c14; border: 1px solid var(--line2); border-radius: 10px; padding: 18px 22px 22px; box-shadow: 0 20px 60px #000; position: relative; }
-#modal .x { position: absolute; top: 10px; right: 14px; color: var(--dim); font-size: 18px; } #modal .x:hover { color: var(--white); }
+#modal .box { width: min(780px, 94vw); max-height: 88vh; overflow: auto; background: var(--pop); border: 1px solid var(--line2); border-radius: 10px; padding: 18px 22px 22px; box-shadow: 0 20px 60px #000; position: relative; }
+#modal .x { position: sticky; float: right; top: -8px; margin: -8px -10px 0 8px; padding: 0 4px; z-index: 2; background: var(--pop); border-radius: 5px; color: var(--dim); font-size: 18px; } #modal .x:hover { color: var(--white); }
 .mhead { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center; margin-bottom: 12px; }
 .mhead .hex { width: 64px; height: 70px; font-size: 22px; }
 .tierrow { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); align-items: start; }
@@ -361,14 +363,14 @@ td.r, th.r { text-align: right; }
 
 /* nerds */
 .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
-.kpi { border: 1px solid var(--line2); border-radius: 8px; padding: 9px 12px; background: rgba(6,20,30,.7); }
+.kpi { border: 1px solid var(--line2); border-radius: 8px; padding: 9px 12px; background: var(--card); }
 .kpi b { display: block; font-size: 21px; color: var(--white); white-space: nowrap; } .kpi span { color: var(--dim); font-size: 10px; letter-spacing: 1px; }
 .ngrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 12px; align-items: start; }
 .np .kv { grid-template-columns: minmax(0, 1fr) auto; font-size: 12px; } .np .kv > div:nth-child(even) { text-align: right; color: var(--cyan); }
 .bl { position: relative; --lw: 150px; }
 .hb { display: grid; grid-template-columns: var(--lw) minmax(0, 1fr) 56px; gap: 10px; align-items: center; font-size: 11.5px; padding: 2px 0; }
-.hb:hover { background: rgba(46,230,255,.05); }
-.hb .l { color: #b9d3dc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .hb .t { height: 8px; background: #0b2027; border-radius: 2px; overflow: hidden; }
+.hb:hover { background: rgb(from var(--cyan) r g b / .05); }
+.hb .l { color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .hb .t { height: 8px; background: var(--track); border-radius: 2px; overflow: hidden; }
 .hb .t i { display: block; height: 100%; background: var(--cyan); border-radius: 0 4px 4px 0; } .hb .v { text-align: right; color: var(--white); }
 .grip { position: absolute; top: -2px; bottom: -2px; left: calc(var(--lw) + 2px); width: 8px; cursor: col-resize; z-index: 2; }
 .grip::after { content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 1px; background: #123a40; }
@@ -381,6 +383,8 @@ td.r, th.r { text-align: right; }
 .lg { display: flex; gap: 14px; font-size: 10.5px; color: var(--dim); margin: 4px 0 6px; } .lg i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: 3px; margin-right: 5px; }
 </style>
 <link rel="stylesheet" href="/plus.css">
+<link rel="stylesheet" href="/seed.css">
+<script src="/look.js"></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -393,9 +397,10 @@ td.r, th.r { text-align: right; }
 <div id="top">
 <header>
   <div class="lwctl"><button id="lwBtn" data-m="on"><i>◆</i><span>TERMINAL</span></button></div>
-  <div class="brand">SWARM<b>SCOPE</b><small>// NETRUNNER v2</small></div>
+  <div class="brand" title="SEE the world you seed"><b>SEE</b>D THE WORLD</div>
   <span id="pill">connecting</span>
   <button id="torBtn" title="Choose which torrent to inspect">…</button>
+  <label id="gs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg><input id="gsIn" type="text" placeholder="Search anything" aria-label="Search the app" autocomplete="off" spellcheck="false"><kbd>/</kbd></label>
   <div class="hstats">
     <span>DOWN <b class="dn" id="hDn">—</b></span>
     <span>UP <b class="up" id="hUp">—</b></span>
@@ -405,14 +410,15 @@ td.r, th.r { text-align: right; }
   </div>
   <button id="ksPill" data-tip="KS">KILL SWITCH OFF</button>
   <div id="torMenu"></div>
+  <div id="gsRes" role="listbox"></div>
 </header>
 <nav id="tabs">
   <button class="tab" data-v="w"><b>1</b>WORLD</button><button class="tab" data-v="5"><b>2</b>PEERS</button>
   <button class="tab" data-v="6"><b>3</b>SECURITY</button><button class="tab" data-v="9"><b>4</b>GUARD</button>
   <button class="tab" data-v="10"><b>5</b>TORRENTS</button><button class="tab" data-v="11"><b>6</b>AUTOMATE</button>
   <button class="tab" data-v="7"><b>7</b>ACHIEVEMENTS</button><button class="tab" data-v="8"><b>8</b>STATS</button>
-  <button class="tab" data-v="12"><b>9</b>SETTINGS</button>
-  <div class="navr"><button id="bellBtn"></button><span>1–9 views · G M R S world · T terminal · Esc close</span></div>
+  <button class="tab" data-v="12"><b>9</b>SETTINGS</button><button class="tab" data-v="13"><b>V</b>PASSPORT</button>
+  <div class="navr"><button id="bellBtn"></button><span>/ search · 1–9 and V tabs · G M R S world · T terminal · Esc close</span></div>
 </nav>
 <div class="fbar" id="fbar"></div>
 </div>
@@ -439,6 +445,8 @@ td.r, th.r { text-align: right; }
     <div class="hview" id="v10"></div>
     <div class="hview" id="v11"></div>
     <div class="hview" id="v12"></div>
+    <div class="hview" id="v13"></div>
+    <button id="gmeter"></button>
     <div id="legend"></div>
     <div id="toasts"></div>
     <div id="drawer"></div>
@@ -476,12 +484,23 @@ const ENC_TAG = ["<span class='tag plain'>[PLAINTEXT]</span>", "<span class='tag
 // ------------------------------------------------------------------ state
 let S = null, seq = -1, boot = null;
 let sel = localStorage.getItem("ss.sel") || "all";
-let view = +(localStorage.getItem("ss.view") || 4); if (!(view >= 1 && view <= 12)) view = 4;
+let view = +(localStorage.getItem("ss.view") || 4); if (!(view >= 1 && view <= 13)) view = 4;
 const peers = new Map();         // key -> display object
 let agg = {};                    // cc -> {n, dl, ul, enc, plain}
-let unlockedCC = new Set();
+let unlockedCC = new Set(), sharing = new Set();   // sharing: countries data moved to or from in the last minute
 let world = null;                // {list, byCC}
 let hits = [];                   // [{x, y, r, key}] for hover/click in canvas views
+let held = false;                // a mouse button is down: don't redraw what's being clicked
+addEventListener("pointerdown", () => { held = true; }, true);
+for (const ev of ["pointerup", "pointercancel", "blur", "change"]) addEventListener(ev, () => setTimeout(() => { held = false; }, 0), true);
+addEventListener("pointermove", (e) => { if (held && !e.buttons) held = false; }, true);   // a drop-down list can swallow the release
+/** Redraw a view, but only if something changed, keeping the scroll position and whatever is being typed. */
+function redraw(el, html) {
+  if (el._html === html && el.firstChild) return; if (held) return;
+  const a = document.activeElement, id = a && el.contains(a) && a.id, at = id && a.selectionStart, sc = el.scrollTop;
+  el._html = html; el.innerHTML = html; el.scrollTop = sc;
+  if (id && $(id)) { $(id).focus(); try { $(id).setSelectionRange(at, at); } catch (e) {} }
+}
 const mouse = { x: -1, y: -1, in: false, down: false, dx: 0, dy: 0, moved: 0 };
 let drawerKey = null;
 
@@ -612,13 +631,14 @@ async function poll() {
     const r = await fetch(`/api/state?sel=${encodeURIComponent(sel)}&since=${seq}`, { cache: "no-store" });
     s = await r.json();
   } catch (e) {
-    setOffline("The SwarmScope server isn't answering. Start it again with:  python swarmscope.py");
+    setOffline("The Seed the World server isn't answering. Start it again with:  python seedtheworld.py");
     return;
   }
   if (boot !== null && s.boot !== boot) { seq = -1; evSeen = 0; firstLoad = true; $("log").innerHTML = ""; boot = s.boot; return poll(); }
   boot = s.boot; S = s; seq = s.seq; sel = s.sel;
   syncPeers(); addEvents(s.events || []); renderHeader(); renderFbar();
-  unlockedCC = new Set(s.ach.cc || []);
+  unlockedCC = new Set(s.ach.cc || []); sharing = new Set((s.globe && s.globe.cc) || []);
+  if (window.seedPoll) seedPoll(s);
   if (view === 5) renderPeersView(); else if (view <= 4) renderRail();
   $("err").classList.toggle("on", !s.ok);
   if (!s.ok) $("errMsg").textContent = s.error || "unknown error";
@@ -666,7 +686,7 @@ const GL = {
   SEED: ["Seed", "Has 100% of the torrent and only uploads."],
   IPV6: ["IPv6", "Connected over the newer IPv6 protocol."],
   FLAGGED: ["Flagged", "Known leech or offline-downloader client (Xunlei/Thunder, QQ, Baidu…), or shadow-banned by qBittorrent. They download and rarely upload."],
-  KS: ["Kill switch", "When armed, SwarmScope stops every running torrent if your VPN drops, and restarts them once it has been back for 15 s. Click to open the Security tab."],
+  KS: ["Kill switch", "When armed, Seed the World stops every running torrent if your VPN drops, and restarts them once it has been back for 15 s. Click to open the Security tab."],
   INBOUND: ["Inbound connections", "Peers that connected to you."], OUTBOUND: ["Outbound connections", "Peers you connected to."],
   "VPN/PROXY": ["Peers on VPN / proxy", "Connected peers whose IP belongs to a VPN or proxy provider."],
   DATACENTER: ["Peers in datacenters", "Connected peers on hosting networks: mostly seedboxes."],
@@ -675,7 +695,7 @@ const GL = {
   "c-LOCATION": ["Location", "Country code and city, from the IP address (ip-api.com). City is approximate; VPN peers show the VPN server."],
   "c-NETWORK": ["Network", "The ISP or company that owns the IP. Hover a cell for its ASN. Badges: VPN, DC (datacenter), MOB (mobile)."],
   "c-CLIENT": ["Client", "The torrent program and version the peer reports."], "c-LINK": ["Link", "Transport (TCP or µTP), direction (IN = they connected to you, OUT = you to them) and how you found them."],
-  "c-ENC": ["Encryption", "RC4 = full stream encrypted · HS = handshake only · PLAIN = no encryption."], "c-PING": ["Ping", "Round-trip time measured by SwarmScope (ICMP, or TCP connect when ICMP is blocked)."],
+  "c-ENC": ["Encryption", "RC4 = full stream encrypted · HS = handshake only · PLAIN = no encryption."], "c-PING": ["Ping", "Round-trip time measured by Seed the World (ICMP, or TCP connect when ICMP is blocked)."],
   "c-DIST": ["Distance", "Great-circle distance from your --home location to the peer's city."], "c-DL": ["Download speed", "What this peer is sending you right now."],
   "c-UL": ["Upload speed", "What you're sending this peer right now."], "c-HAS": ["Has", "How much of the torrent the peer already has. 100% = seed."], "c-THREAT": ["Threat score", "0–100 from Peer Guard: leech or fake client, fake seed, watcher pattern, blocklist, crawler list, repeated connections. 60+ is red. Open the peer for the reasons."], "c-UP": ["Connected for", "How long this connection has been open."],
 };
@@ -718,7 +738,7 @@ function renderTorMenu() {
     <div class="bar"><i style="width:${(x.pg * 100).toFixed(1)}%;background:${x.pg >= 1 ? "var(--yellow)" : "var(--g)"}"></i></div></div>`;
   $("torMenu").innerHTML = h;
 }
-$("torBtn").onclick = (e) => { e.stopPropagation(); const m = $("torMenu"); m.classList.toggle("open"); if (m.classList.contains("open") && S) renderTorMenu(); };
+$("torBtn").onclick = (e) => { e.stopPropagation(); const m = $("torMenu"); m.classList.toggle("open"); if (m.classList.contains("open") && S) { renderTorMenu(); dropAt(m, $("torBtn")); } };
 $("torMenu").onclick = (e) => { const el = e.target.closest(".tm"); if (!el) return; sel = el.dataset.h; localStorage.setItem("ss.sel", sel); $("torMenu").classList.remove("open"); peers.clear(); poll(); };
 document.addEventListener("click", (e) => { if (!e.target.closest("#torMenu") && e.target !== $("torBtn")) $("torMenu").classList.remove("open"); });
 $("ksPill").onclick = () => setView(6);
@@ -728,7 +748,8 @@ function renderLegend() {
     2: "flat map · drag to pan · scroll to zoom · click a country to focus on its peers",
     3: "swarm: closer to centre = faster · colour = how much of the file they have",
     4: "drag to rotate · scroll to zoom · 0 resets · click a country to focus on its peers · click a peer for details" }[view] || "";
-  $("legend").innerHTML = view <= 4 ? `<div><i style="background:#bff"></i>sending to you<i style="background:#ffc46b"></i>you're sending<i style="background:#ff4fd8"></i>peer<i style="background:none;border:2px solid var(--g)"></i>encrypted<i style="background:none;border:2px solid var(--pink)"></i>plaintext</div><div>${L}</div>` : "";
+  $("legend").innerHTML = view <= 4 ? `${view === 4 || view === 2 ? `<div><i style="background:${gc("share")}"></i>sharing now<i style="background:${gc("conn")}"></i>connected<i style="background:${gc("been")}"></i>been there</div>` : ""}<div><i style="background:${gc("in")}"></i>sending to you<i style="background:${gc("out")}"></i>you're sending<i style="background:${gc("peer")}"></i>peer<i style="background:none;border:2px solid var(--g)"></i>encrypted<i style="background:none;border:2px solid var(--pink)"></i>plaintext</div><div class="lgh">${L}</div>` : "";
+  if (window.fitSoon) fitSoon();
 }
 
 // ------------------------------------------------------------------ live wire (also printed in the console window)
@@ -775,6 +796,7 @@ function addEvents(evs) {
   if (!paused && (atBottom || first)) log.scrollTop = log.scrollHeight;
   recentEv = recentEv.filter((t) => nowS - t < 60);
   if (evs.some((e) => e.k === "ach" || e.k === "region") && view === 7) loadAch();
+  if (window.seedEvents) seedEvents(evs, first);
 }
 document.querySelectorAll("#term .chip[data-f]").forEach((b) => b.onclick = () => {
   filter = b.dataset.f; document.querySelectorAll("#term .chip[data-f]").forEach((x) => x.classList.toggle("on", x === b));
@@ -825,7 +847,7 @@ renderBell();
 const TOAST_SHOW = 5000, TOAST_FADE = 700, TOAST_GAP = 2000;
 let toastHide = null, toastCur = null;
 function toast(e) {
-  if (achMute && (e.k === "ach" || e.k === "region" || e.k === "chal")) return;
+  if (achMute && (e.k === "ach" || e.k === "region" || e.k === "chal" || e.k === "pod")) return;
   if (e.k === "ks" || e.k === "err") toastQ.unshift(e); else toastQ.push(e);    // safety alerts jump the line
   if (toastQ.length > 8) toastQ.length = 8;
   if (!toastBusy) nextToast();
@@ -835,12 +857,13 @@ function nextToast() {
   toastBusy = true;
   if (window.ssSound && !(achMute && (e.k === "ach" || e.k === "region" || e.k === "chal"))) ssSound(e);
   const d = document.createElement("div"); d.className = "toast"; d.dataset.k = e.k;
-  if (e.k === "region") d.innerHTML = `<div class="a">REGION UNLOCKED #${e.n}</div><div class="n">${esc(e.name)}</div><div class="d">via ${esc(e.conn && e.conn.ip)} ${e.conn && e.conn.city ? "· " + esc(e.conn.city) : ""} · ${fmtT(e.t)}</div>`;
+  if (e.k === "region") d.innerHTML = `<div class="a">NEW PASSPORT STAMP #${e.n}</div><div class="n">${esc(e.name)}</div><div class="d">via ${esc(e.conn && e.conn.ip)} ${e.conn && e.conn.city ? "· " + esc(e.conn.city) : ""} · ${fmtT(e.t)}</div>`;
   else if (e.k === "ach") d.innerHTML = `<div class="a">ACHIEVEMENT UNLOCKED · ${esc(String(e.tier_name || "").toUpperCase())}</div><div class="n" style="display:flex;gap:8px;align-items:center">${emblem(e.level != null ? e.level : 0, 22)}${esc(e.name)}</div><div class="d">${esc(e.desc)}</div>`;
   else if (e.k === "ks") { d.className = "toast " + (e.level === "alert" ? "red" : "green"); d.innerHTML = `<div class="a">KILL SWITCH</div><div class="d" style="color:var(--white)">${esc(e.msg)}</div>`; }
   else if (e.k === "ban") { d.className = "toast red"; d.innerHTML = `<div class="a">PEER BANNED</div><div class="n">${esc(e.ip)}</div><div class="d">${esc(e.cl || "")} · ${esc(e.reason || "")}</div>`; }
   else if (e.k === "err") { d.className = "toast red"; d.innerHTML = `<div class="a">ERROR</div><div class="d">${esc(e.msg)}</div>`; }
   else if (e.k === "chal") d.innerHTML = `<div class="a">WEEKLY CHALLENGE COMPLETE · +${e.pts} PTS</div><div class="n">${esc(e.name)}</div>`;
+  else if (e.k === "pod") d.innerHTML = `<div class="a">PLACE OF THE DAY</div><div class="n" style="display:flex;gap:8px;align-items:center">${seedGuy(20)}${esc(e.city)}</div><div class="d">${esc(e.country)} · you've met someone there. Click to see it.</div>`;
   else if (e.k === "note") { d.className = "toast cyan"; d.innerHTML = `<div class="a">${esc(e.title)}</div><div class="d" style="color:var(--white)">${esc(e.msg)}</div>`; }
   else { d.className = "toast cyan"; d.innerHTML = `<div class="a">TORRENT</div><div class="n">${esc(e.name)}</div><div class="d">${esc(e.msg)}</div>`; }
   let gone = false, hideT;
@@ -857,7 +880,7 @@ function nextToast() {
     if (b) { ev.stopPropagation(); const a = b.dataset.ta; hide();
       if (a === "tiers") openAch(e.id); else if (a === "globe" && e.conn) flyToLL(e.conn.lat, e.conn.lon, e.conn.ip); return; }
     hide();
-    if (e.k === "ach") openAch(e.id);
+    if (e.k === "ach") openAch(e.id); else if (e.k === "pod") podOpen();
     else if (e.k === "chal") setView(7);
     else if (e.k === "region") flyToCC(e.cc || (e.conn && e.conn.cc));
     else if (e.k === "ks") setView(6); else if (e.k === "ban") setView(6); };
@@ -872,10 +895,10 @@ function setView(v) {
   view = v; localStorage.setItem("ss.view", v);
   if (v <= 4) { wmode = v; localStorage.setItem("ss.wmode", v); }
   document.querySelectorAll(".tab[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === "w" ? v <= 4 : +b.dataset.v === v));
-  $("view").classList.toggle("world", v <= 4);
+  $("view").classList.toggle("world", v <= 4); { const o = document.querySelector(".tab.on"); if (o) o.scrollIntoView({ block: "nearest", inline: "nearest" }); }
   document.querySelectorAll("#wmodes [data-wm]").forEach((b) => b.classList.toggle("on", +b.dataset.wm === v));
   if (v <= 4) renderRail();
-  for (const n of [5, 6, 7, 8, 9, 10, 11, 12]) $("v" + n).classList.toggle("on", v === n);
+  for (const n of [5, 6, 7, 8, 9, 10, 11, 12, 13]) $("v" + n).classList.toggle("on", v === n);
   $("cv").style.display = v <= 4 ? "" : "none";
   $("cv").className = v === 4 || v === 2 ? "grab" : "cross";
   tipEl = null; hideTip(); renderLegend();
@@ -895,7 +918,7 @@ $("rail").addEventListener("click", (e) => {
 function openAch(id) { setView(7); achOpen = id; const open = () => { if (achData) { renderAchModal(); $("modal").classList.add("on"); } else setTimeout(open, 200); }; open(); }
 let lastAch = [];
 function renderRail() {
-  if (!S || view > 4 || $("view").classList.contains("norail")) return;
+  if (!S || view > 4 || held || $("view").classList.contains("norail")) return;
   const s = S.sec || {}, a = s.audit || {}, ks = S.ks || {}, n = S.peers.length, tr = S.transfer || {};
   const enc = S.peers.filter((p) => p.enc).length, ep = n ? enc / n : 0, bad = S.peers.filter((p) => p.bad).length;
   const top = Object.entries(aggAll).sort((x, y) => y[1] - x[1]).slice(0, 6);
@@ -908,6 +931,7 @@ function renderRail() {
      <div class="rgrade"><b style="color:${GRADE_COL[a.grade] || "var(--dim)"}">${a.grade || "–"}</b><div>
        <div>${s.known ? (s.protected ? "<span class='l-g'>⛨ shielded by VPN</span>" : "<span class='l-p'>⚠ exposed: home IP</span>") : "<span class='l-d'>shield unknown</span>"}</div>
        <div class="l-d">${a.score != null ? a.score + "/100 · " : ""}kill switch ${ks.tripped ? "<span class='l-p'>TRIPPED</span>" : ks.armed ? "<span class='l-g'>ON</span>" : "<span class='l-y'>OFF</span>"}</div></div></div></div>
+   ${window.podCard ? podCard() : ""}
    <div class="rc"><div class="rh">TRAFFIC<span>last 3 min</span></div><div class="rtr"><span class="dn">↓ ${fmtR(tr.dl)}</span><span class="up">↑ ${fmtR(tr.ul)}</span></div><canvas id="railSpark" class="spark" style="height:40px;margin-top:4px"></canvas></div>
    <div class="rc"${n - enc ? FXA([["flag", "plain"]], 0) : ""}${TT("Encryption", "Click: show only the plaintext peers in every view")}><div class="rh">ENCRYPTION<span>${n} peers</span></div>
      <div class="renc"><b>${Math.round(ep * 100)}%</b><span class="l-d">encrypted · <span class="l-p">${n - enc} plaintext</span></span></div><div class="ebar"><i style="width:${ep * 100}%"></i></div></div>
@@ -928,7 +952,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "1") setView(wmode); else if (KEYV[e.key]) setView(KEYV[e.key]);
   else if (k === "g") setView(4); else if (k === "m") setView(2); else if (k === "r") setView(1); else if (k === "s") setView(3);
   else if (k === "p") { if (view > 4) setView(wmode); toggleRail(); }
-  else if (k === "t") toggleTerm();
+  else if (k === "t") toggleTerm(); else if (k === "v") setView(13);
   else if (e.key === "Escape") { if ($("modal").classList.contains("on")) closeModal(); else if ($("drawer").classList.contains("open")) closeDrawer(); else if (fOn()) dropFX(); }
   else if (e.key === "0" || e.key === "Home") { G.zoom = 1; flyTo(S && S.home ? S.home.lon + 30 : -35, 30, 1); M.z = 1; M.cx = 0; M.cy = 20; }
   else if (e.key === "+" || e.key === "=") { G.zoom = clamp(G.zoom * 1.25, 0.6, 14); M.z = clamp(M.z * 1.25, 1, 20); }
@@ -936,7 +960,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ------------------------------------------------------------------ canvas core
-const cv = $("cv"), ctx = cv.getContext("2d");
+const cv = $("cv"); let ctx = cv.getContext("2d");
 let CW = 0, CH = 0;
 function sizeCanvas() {
   const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
@@ -944,7 +968,7 @@ function sizeCanvas() {
   CW = r.width; CH = r.height; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 const stars = Array.from({ length: 260 }, () => [Math.random(), Math.random(), Math.random() * 1.2 + 0.2, Math.random()]);
-function drawStars(t) { for (const s of stars) { const a = 0.15 + 0.35 * s[3] * (0.6 + 0.4 * Math.sin(t / 900 + s[3] * 20)); ctx.fillStyle = `rgba(170,220,255,${a})`; ctx.fillRect(s[0] * CW, s[1] * CH, s[2], s[2]); } }
+function drawStars(t) { if (!GS.stars) return; for (const s of stars) { const a = 0.15 + 0.35 * s[3] * (0.6 + 0.4 * Math.sin(t / 900 + s[3] * 20)); ctx.fillStyle = `rgba(170,220,255,${a})`; ctx.fillRect(s[0] * CW, s[1] * CH, s[2], s[2]); } }
 function rate(p) { return (p.dl || 0) + (p.ul || 0); }
 function stepParticles(o, dt) {
   const p = o.p, nIn = p.dl > 0 ? clamp(Math.round(Math.log10(p.dl / 2000)), 1, 5) : 0, nOut = p.ul > 0 ? clamp(Math.round(Math.log10(p.ul / 2000)), 1, 5) : 0;
@@ -956,8 +980,8 @@ function stepParticles(o, dt) {
 }
 // particles: t along path from you (0) to peer (1); incoming travel 1 -> 0
 function drawParticles(o, at) {
-  for (const ph of o.phIn) { const q = at(1 - ph); if (q) dot(q[0], q[1], 1.7, "rgba(200,255,255,.95)", "rgba(80,220,255,.35)"); }
-  for (const ph of o.phOut) { const q = at(ph); if (q) dot(q[0], q[1], 1.7, "rgba(255,214,120,.95)", "rgba(255,140,30,.35)"); }
+  for (const ph of o.phIn) { const q = at(1 - ph); if (q) dot(q[0], q[1], 1.7, "rgba(230,255,255,.95)", gc("in", .4)); }
+  for (const ph of o.phOut) { const q = at(ph); if (q) dot(q[0], q[1], 1.7, "rgba(255,240,210,.95)", gc("out", .4)); }
 }
 function dot(x, y, r, c, glow) { if (glow) { ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, r * 3, 0, 7); ctx.fill(); } ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
 function peerMarker(o, x, y, scale = 1) {
@@ -967,7 +991,7 @@ function peerMarker(o, x, y, scale = 1) {
   ctx.globalAlpha = base * fade * (o.dim && !foc ? 0.13 : 1);
   ctx.strokeStyle = p.enc ? "rgba(61,255,158,.85)" : "rgba(255,46,106,.85)"; ctx.lineWidth = hov ? 2 : 1.2;
   ctx.beginPath(); ctx.arc(x, y, r + 3, 0, 7); ctx.stroke();
-  dot(x, y, r, p.pg >= 1 ? "#ffd23f" : "#ff4fd8", act ? "rgba(255,79,216,.25)" : null);
+  dot(x, y, r, gc(p.pg >= 1 ? "seed" : "peer"), act ? gc("peer", .25) : null);
   if (p.ts >= 60) { ctx.save(); ctx.setLineDash([2, 3]); ctx.strokeStyle = "rgba(255,46,106,.95)"; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(x, y, r + 7, 0, 7); ctx.stroke(); ctx.restore(); }
   if (p.bad) { ctx.strokeStyle = "#ff2e6a"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x - r - 5, y - r - 5); ctx.lineTo(x + r + 5, y + r + 5); ctx.stroke(); }
   if (foc) {
@@ -984,20 +1008,23 @@ function peerMarker(o, x, y, scale = 1) {
 }
 function youMarker(x, y, t, label) {
   const pulse = (t / 1600) % 1;
-  ctx.strokeStyle = `rgba(61,255,158,${1 - pulse})`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 4 + pulse * 16, 0, 7); ctx.stroke();
-  dot(x, y, 3.5, "#3dff9e", "rgba(61,255,158,.4)");
-  if (label) { ctx.font = "700 10.5px " + mono(); ctx.fillStyle = "#3dff9e"; ctx.fillText(label, x + 9, y - 7); }
+  ctx.strokeStyle = gc("you", 1 - pulse); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 4 + pulse * 16, 0, 7); ctx.stroke();
+  dot(x, y, 3.5, gc("you"), gc("you", .4));
+  if (label) { ctx.font = `700 ${lpx(10.5)}px ` + mono(); ctx.fillStyle = gc("you"); ctx.fillText(label, x + 9, y - 7); }
 }
-let monoF = null; const mono = () => monoF || (monoF = getComputedStyle(document.body).getPropertyValue("--mono"));
-function labelBox(text, x, y, placed, col = "#3dff9e") {
-  ctx.font = "700 10px " + mono(); const w = ctx.measureText(text).width + 10, h = 15, bx = x - w / 2, by = y - h / 2;
+let monoF = null; const mono = () => monoF || (monoF = LOOK_FONT("labels") || getComputedStyle(document.body).getPropertyValue("--mono"));
+const lpx = (px) => Math.round(px * GS.label * 2) / 2;   // globe label size
+function labelBox(text, x, y, placed, col = gc("label", .8)) {
+  if (!GS.labels) return false;
+  const f = lpx(10); ctx.font = `700 ${f}px ` + mono(); const w = ctx.measureText(text).width + 10, h = f + 5, bx = x - w / 2, by = y - h / 2;
   for (const r of placed) if (bx < r[0] + r[2] && bx + w > r[0] && by < r[1] + r[3] && by + h > r[1]) return false;
   placed.push([bx, by, w, h]);
   ctx.fillStyle = "rgba(1,12,18,.86)"; ctx.fillRect(bx, by, w, h); ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.strokeRect(bx + .5, by + .5, w - 1, h - 1);
-  ctx.fillStyle = "#d8ffec"; ctx.fillText(text, bx + 5, by + 11); return true;
+  ctx.fillStyle = gc("label"); ctx.fillText(text, bx + 5, by + f + .5); return true;
 }
 function plainLabel(text, x, y, placed, a) {
-  ctx.font = "600 9px " + mono(); const w = ctx.measureText(text).width, bx = x - w / 2, by = y - 6;
+  if (!GS.labels) return;
+  ctx.font = `600 ${lpx(9)}px ` + mono(); const w = ctx.measureText(text).width, bx = x - w / 2, by = y - 6;
   for (const r of placed) if (bx < r[0] + r[2] && bx + w > r[0] && by < r[1] + r[3] && by + 12 > r[1]) return;
   placed.push([bx, by, w, 12]); ctx.fillStyle = `rgba(140,190,225,${a})`; ctx.fillText(text, bx, y + 3);
 }
@@ -1013,7 +1040,7 @@ function drawGlobe(t, dt) {
   if (G.fly) { const f = G.fly, k = clamp((t - f.t0) / f.dur, 0, 1), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
     G.lam = f.l0 + f.dl * e; G.phi = f.p0 + (f.p1 - f.p0) * e; G.zoom = f.z0 + (f.z1 - f.z0) * e; if (k >= 1) G.fly = null; }
   else if (!mouse.down) { G.lam += G.vl * dt; G.phi = clamp(G.phi + G.vp * dt, -85 * D, 85 * D); G.vl *= Math.pow(0.08, dt); G.vp *= Math.pow(0.08, dt);
-    G.idle += dt; if (G.idle > 7) G.lam += 2.2 * D * dt * Math.min(1, (G.idle - 7) / 3); }
+    G.idle += dt; if (GS.spin && G.idle > 7) G.lam += 2.2 * D * dt * Math.min(1, (G.idle - 7) / 3); }
   const cx = CW / 2, cy = CH / 2 + 6, R = Math.min(CW, CH) * 0.41 * G.zoom;
   const cl = Math.cos(G.lam), sl = Math.sin(G.lam), cp = Math.cos(G.phi), sp = Math.sin(G.phi);
   const view3 = [cp * cl, cp * sl, sp];
@@ -1027,19 +1054,19 @@ function drawGlobe(t, dt) {
   const ss = P(sun[0], sun[1], sun[2]); let sx = ss[0], sy = ss[1];
   if (ss[2] < 0) { const L = Math.hypot(ss[3], ss[4]) || 1; sx = cx + ss[3] / L * R; sy = cy - ss[4] / L * R; }
   g = ctx.createRadialGradient(sx, sy, R * 0.05, sx, sy, R * 1.9);
-  g.addColorStop(0, "#1a6fe0"); g.addColorStop(0.35, "#0b3f97"); g.addColorStop(0.75, "#04194a"); g.addColorStop(1, "#020a20");
+  OCEAN().forEach((c, i) => g.addColorStop([0, .35, .75, 1][i], c));
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
   ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.clip();
-  // graticule
+  // graticule: off by default so the globe stays clear (Settings → Customize → Globe)
   ctx.strokeStyle = "rgba(90,180,255,.10)"; ctx.lineWidth = 0.8; ctx.beginPath();
-  for (let lo = -180; lo < 180; lo += 15) { let pen = false; for (let la = -90; la <= 90; la += 4) { const v = vec(la, lo), q = P(v[0], v[1], v[2]); if (q[2] > 0) { pen ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); pen = true; } else pen = false; } }
-  for (let la = -75; la <= 75; la += 15) { let pen = false; for (let lo = -180; lo <= 180; lo += 4) { const v = vec(la, lo), q = P(v[0], v[1], v[2]); if (q[2] > 0) { pen ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); pen = true; } else pen = false; } }
+  if (GS.grid) for (let lo = -180; lo < 180; lo += 15) { let pen = false; for (let la = -90; la <= 90; la += 4) { const v = vec(la, lo), q = P(v[0], v[1], v[2]); if (q[2] > 0) { pen ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); pen = true; } else pen = false; } }
+  if (GS.grid) for (let la = -75; la <= 75; la += 15) { let pen = false; for (let lo = -180; lo <= 180; lo += 4) { const v = vec(la, lo), q = P(v[0], v[1], v[2]); if (q[2] > 0) { pen ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); pen = true; } else pen = false; } }
   ctx.stroke();
   // countries
   const placedNames = [];
   if (world) {
     const hiRes = R > Math.min(CW, CH) * 0.9;
-    const bAll = new Path2D(), bAct = new Path2D();
+    const bAll = new Path2D(), bAct = new Path2D(), bLive = new Path2D(), beat = 0.5 + 0.5 * Math.sin(t / 700);
     for (const c of world.list) {
       const vd = c.lv[0] * view3[0] + c.lv[1] * view3[1] + c.lv[2] * view3[2];
       if (Math.acos(clamp(vd, -1, 1)) > Math.PI / 2 + c.rad + 0.02) continue;
@@ -1054,21 +1081,25 @@ function drawGlobe(t, dt) {
       if (!any) continue;
       const a = agg[c.c], day = clamp(((c.lv[0] * sun[0] + c.lv[1] * sun[1] + c.lv[2] * sun[2]) + 0.25) / 0.5, 0, 1), hov = hoverCountry === c;
       let col;
-      if (a) col = `rgb(${Math.round(30 + 50 * day)},${Math.round(170 + 85 * day)},${Math.round(130 + 50 * day)})`;
-      else if (unlockedCC.has(c.c)) col = `rgb(${Math.round(14 + 14 * day)},${Math.round(70 + 40 * day)},${Math.round(92 + 40 * day)})`;
-      else col = `rgb(${Math.round(10 + 10 * day)},${Math.round(34 + 30 * day)},${Math.round(72 + 50 * day)})`;
+      const live = a && sharing.has(c.c);
+      if (live) col = gc("share", 1, .46 + .24 * day + .1 * beat);
+      else if (a) col = gc("conn", 1, .62 + .38 * day);
+      else if (unlockedCC.has(c.c)) col = gc("been", 1, .6 + .4 * day);
+      else col = gc("land", 1, .55 + .45 * day);
       ctx.fillStyle = col; ctx.globalAlpha = hov ? 1 : 0.94; ctx.fill(fp, "evenodd"); ctx.globalAlpha = 1;
       if (hov) { ctx.fillStyle = "rgba(255,255,255,.12)"; ctx.fill(fp, "evenodd"); }
       (a || hov ? bAct : bAll).addPath(bp);
+      if (live && GS.glow) bLive.addPath(bp);
     }
     ctx.lineJoin = "round";
-    ctx.strokeStyle = "rgba(46,230,255,.22)"; ctx.lineWidth = 3; ctx.stroke(bAll);
-    ctx.strokeStyle = "rgba(70,235,255,.85)"; ctx.lineWidth = 0.8; ctx.stroke(bAll);
+    if (GS.glow) for (const [w, al] of [[13, .10], [7, .18]]) { ctx.strokeStyle = gc("share", al * (.55 + .45 * beat)); ctx.lineWidth = w; ctx.stroke(bLive); }
+    ctx.strokeStyle = gc("border", .22); ctx.lineWidth = 3; ctx.stroke(bAll);
+    ctx.strokeStyle = gc("border", .85); ctx.lineWidth = 0.8; ctx.stroke(bAll);
     ctx.strokeStyle = "rgba(160,255,210,.35)"; ctx.lineWidth = 3.5; ctx.stroke(bAct);
     ctx.strokeStyle = "rgba(200,255,230,.95)"; ctx.lineWidth = 1; ctx.stroke(bAct);
   }
   // terminator (day / night line)
-  { const s = sun, a = Math.abs(s[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  if (GS.night) { const s = sun, a = Math.abs(s[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
     let u = [s[1] * a[2] - s[2] * a[1], s[2] * a[0] - s[0] * a[2], s[0] * a[1] - s[1] * a[0]]; const ul = Math.hypot(...u); u = u.map((x) => x / ul);
     const w = [s[1] * u[2] - s[2] * u[1], s[2] * u[0] - s[0] * u[2], s[0] * u[1] - s[1] * u[0]];
     ctx.strokeStyle = "rgba(255,150,220,.28)"; ctx.lineWidth = 6; ctx.setLineDash([]); ctx.beginPath(); let pen = false;
@@ -1091,7 +1122,7 @@ function drawGlobe(t, dt) {
   }
   ctx.restore();
   // subsolar marker
-  if (ss[2] > 0) { g = ctx.createRadialGradient(ss[0], ss[1], 0, ss[0], ss[1], 26); g.addColorStop(0, "rgba(255,240,150,.95)"); g.addColorStop(0.3, "rgba(255,200,60,.35)"); g.addColorStop(1, "rgba(255,180,0,0)");
+  if (GS.night && ss[2] > 0) { g = ctx.createRadialGradient(ss[0], ss[1], 0, ss[0], ss[1], 26); g.addColorStop(0, "rgba(255,240,150,.95)"); g.addColorStop(0.3, "rgba(255,200,60,.35)"); g.addColorStop(1, "rgba(255,180,0,0)");
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ss[0], ss[1], 26, 0, 7); ctx.fill(); ctx.font = "700 9px " + mono(); ctx.fillStyle = "#ffe07a"; ctx.fillText("SUBSOLAR", ss[0] + 10, ss[1] + 3); }
   // arcs + particles + peers
   const home = S && S.home;
@@ -1108,7 +1139,7 @@ function drawGlobe(t, dt) {
         const X1 = X * cl + Y * sl, Y1 = -X * sl + Y * cl, d = X1 * cp + Z * sp, u = -X1 * sp + Z * cp, rr = Y1 * Y1 + u * u;
         const r2 = X * X + Y * Y + Z * Z; o.sc[3 * i] = cx + Y1 * R; o.sc[3 * i + 1] = cy - u * R; o.sc[3 * i + 2] = (d >= 0 || rr > 1.0 && r2 > 1.0) ? 1 : 0; }
       const act = rate(p) > 0, foc = isFoc(p.ip), fade = (o.dead ? Math.max(0, 1 - (performance.now() - o.dead) / 900) : 1) * (o.dim && !foc ? 0.12 : 1);
-      ctx.strokeStyle = foc ? "rgba(255,210,63,.95)" : act ? `rgba(255,140,40,${0.75 * fade})` : `rgba(255,140,40,${0.22 * fade})`; ctx.lineWidth = foc ? 2.4 : act ? 1.4 : 0.8;
+      ctx.strokeStyle = foc ? "rgba(255,210,63,.95)" : gc("arc", (act ? 0.75 : 0.22) * fade); ctx.lineWidth = foc ? 2.4 : act ? 1.4 : 0.8;
       ctx.beginPath(); let pen = false;
       for (let i = 0; i < n; i++) { if (o.sc[3 * i + 2]) { pen ? ctx.lineTo(o.sc[3 * i], o.sc[3 * i + 1]) : ctx.moveTo(o.sc[3 * i], o.sc[3 * i + 1]); pen = true; } else pen = false; }
       ctx.stroke();
@@ -1119,18 +1150,19 @@ function drawGlobe(t, dt) {
     if (q[2] > 0) peerMarker(o, q[0], q[1], Math.min(1.4, 0.8 + G.zoom * 0.15));
   }
   if (hv) { const q = P(hv[0], hv[1], hv[2]); if (q[2] > 0) youMarker(q[0], q[1], t, "YOU · " + (home.name || "")); }
-  // HUD ring
+  // HUD ring: only around the globe, never across it when you zoom in
   const ringR = Math.min(R * 1.12, Math.min(CW, CH) * 0.495);
-  ctx.strokeStyle = "rgba(61,255,158,.35)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, ringR, 0, 7); ctx.stroke();
-  ctx.font = "9px " + mono(); ctx.fillStyle = "rgba(61,255,158,.6)";
+  if (GS.ring && ringR > R * 1.03) {
+  ctx.strokeStyle = gc("you", .35); ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, ringR, 0, 7); ctx.stroke();
+  ctx.font = "9px " + mono(); ctx.fillStyle = gc("you", .6);
   for (let a = 0; a < 360; a += 5) { const r1 = ringR, r2 = ringR + (a % 30 === 0 ? 9 : 4), s = Math.sin(a * D), c = -Math.cos(a * D);
     ctx.beginPath(); ctx.moveTo(cx + s * r1, cy + c * r1); ctx.lineTo(cx + s * r2, cy + c * r2); ctx.stroke();
     if (a % 30 === 0) ctx.fillText(String(a), cx + s * (r2 + 10) - 8, cy + c * (r2 + 10) + 3); }
   const sweep = (t / 5200) % 1 * 2 * Math.PI;
-  ctx.strokeStyle = "rgba(255,80,200,.35)"; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(cx, cy, ringR - 7, sweep, sweep + 0.9); ctx.stroke();
+  ctx.strokeStyle = "rgba(255,80,200,.35)"; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(cx, cy, ringR - 7, sweep, sweep + 0.9); ctx.stroke(); }
   // readouts
   ctx.font = "10px " + mono(); ctx.fillStyle = "rgba(120,170,190,.7)";
-  ctx.fillText(`λ ${(((G.lam / D) + 540) % 360 - 180).toFixed(1)}°  φ ${(G.phi / D).toFixed(1)}°  ×${G.zoom.toFixed(2)}  ${R > Math.min(CW, CH) * 0.9 ? "50m" : "110m"} borders`, 14, 18);
+  ctx.fillText(`λ ${(((G.lam / D) + 540) % 360 - 180).toFixed(1)}°  φ ${(G.phi / D).toFixed(1)}°  ×${G.zoom.toFixed(2)}  ${R > Math.min(CW, CH) * 0.9 ? "50m" : "110m"} borders`, 14, CW > 1180 ? 18 : 62);
   if (mouse.in && !mouse.down) { ctx.strokeStyle = "rgba(200,255,255,.8)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(mouse.x - 8, mouse.y); ctx.lineTo(mouse.x + 8, mouse.y); ctx.moveTo(mouse.x, mouse.y - 8); ctx.lineTo(mouse.x, mouse.y + 8); ctx.stroke(); }
   G.inv = (x, y) => { const Y1 = (x - cx) / R, u = -(y - cy) / R, rr = Y1 * Y1 + u * u; if (rr > 1) return null; const d = Math.sqrt(1 - rr);
     const X1 = d * cp - u * sp, Z = d * sp + u * cp, X = X1 * cl - Y1 * sl, Y = X1 * sl + Y1 * cl; return { lat: Math.asin(clamp(Z, -1, 1)) / D, lon: Math.atan2(Y, X) / D }; };
@@ -1149,23 +1181,25 @@ const M = { cx: -20, cy: 25, z: 1.15 };
 function drawMap(t, dt) {
   const s = CW / 360 * M.z, X = (lon) => CW / 2 + (lon - M.cx) * s, Y = (lat) => CH / 2 - (lat - M.cy) * s;
   M.inv = (x, y) => ({ lon: M.cx + (x - CW / 2) / s, lat: M.cy - (y - CH / 2) / s });
-  ctx.fillStyle = "#02112a"; ctx.fillRect(X(-180), Y(90), 360 * s, 180 * s);
+  ctx.fillStyle = gc("ocean", 1, .16); ctx.fillRect(X(-180), Y(90), 360 * s, 180 * s);
   ctx.strokeStyle = "rgba(90,180,255,.09)"; ctx.lineWidth = 1; ctx.beginPath();
-  for (let lo = -180; lo <= 180; lo += 15) { ctx.moveTo(X(lo), Y(85)); ctx.lineTo(X(lo), Y(-85)); }
-  for (let la = -75; la <= 75; la += 15) { ctx.moveTo(X(-180), Y(la)); ctx.lineTo(X(180), Y(la)); } ctx.stroke();
+  if (GS.grid) for (let lo = -180; lo <= 180; lo += 15) { ctx.moveTo(X(lo), Y(85)); ctx.lineTo(X(lo), Y(-85)); }
+  if (GS.grid) for (let la = -75; la <= 75; la += 15) { ctx.moveTo(X(-180), Y(la)); ctx.lineTo(X(180), Y(la)); } ctx.stroke();
   const placed = [];
   if (world) {
-    const hiRes = M.z > 2.6, bAll = new Path2D(), bAct = new Path2D();
+    const hiRes = M.z > 2.6, bAll = new Path2D(), bAct = new Path2D(), bLive = new Path2D(), beat = 0.5 + 0.5 * Math.sin(t / 700);
     for (const c of world.list) {
       const b = c.bb; if (X(b[2]) < 0 || X(b[0]) > CW || Y(b[1]) < 0 || Y(b[3]) > CH) continue;
       const fp = new Path2D();
       for (const r of hiRes ? c.hi : c.lo) { const ll = r.ll; for (let i = 0; i < r.n; i++) { const px = X(ll[2 * i]), py = Y(ll[2 * i + 1]); i ? fp.lineTo(px, py) : fp.moveTo(px, py); } fp.closePath(); }
       const a = agg[c.c], hov = hoverCountry === c;
-      ctx.fillStyle = a ? "#33e6a6" : unlockedCC.has(c.c) ? "#14576a" : "#0d2f5e"; ctx.fill(fp, "evenodd");
+      ctx.fillStyle = a ? (sharing.has(c.c) ? gc("share", 1, .62 + .1 * beat) : gc("conn", 1, .85)) : unlockedCC.has(c.c) ? gc("been", 1, .8) : gc("land", 1, .78); ctx.fill(fp, "evenodd");
       if (hov) { ctx.fillStyle = "rgba(255,255,255,.14)"; ctx.fill(fp, "evenodd"); }
       (a || hov ? bAct : bAll).addPath(fp);
+      if (a && GS.glow && sharing.has(c.c)) bLive.addPath(fp);
     }
-    ctx.strokeStyle = "rgba(70,235,255,.75)"; ctx.lineWidth = 0.7; ctx.stroke(bAll);
+    if (GS.glow) { ctx.lineJoin = "round"; ctx.strokeStyle = gc("share", .2 * (.55 + .45 * beat)); ctx.lineWidth = 7; ctx.stroke(bLive); }
+    ctx.strokeStyle = gc("border", .75); ctx.lineWidth = 0.7; ctx.stroke(bAll);
     ctx.strokeStyle = "rgba(220,255,240,.95)"; ctx.lineWidth = 1; ctx.stroke(bAct);
     for (const [cc, a] of Object.entries(agg).sort((p, q) => q[1].n - p[1].n)) { const c = world.byCC[cc]; if (c) labelBox(`${c.n.toUpperCase()} · ${a.n}`, X(c.lx), Y(c.ly), placed); }
     if (M.z > 2.2) for (const c of world.list) if (!agg[c.c] && c.a * M.z * M.z > 40) plainLabel(c.n.toUpperCase(), X(c.lx), Y(c.ly), placed, 0.55);
@@ -1179,7 +1213,7 @@ function drawMap(t, dt) {
       const hx = X(home.lon), hy = Y(home.lat), mx = (hx + px) / 2, my = (hy + py) / 2 - Math.hypot(px - hx, py - hy) * 0.28;
       const at = (tt) => [(1 - tt) * (1 - tt) * hx + 2 * (1 - tt) * tt * mx + tt * tt * px, (1 - tt) * (1 - tt) * hy + 2 * (1 - tt) * tt * my + tt * tt * py];
       const act = rate(p) > 0, foc = isFoc(p.ip), k = o.dim && !foc ? 0.12 : 1;
-      ctx.strokeStyle = foc ? "rgba(255,210,63,.95)" : act ? `rgba(255,140,40,${0.75 * k})` : `rgba(255,140,40,${0.22 * k})`; ctx.lineWidth = foc ? 2.4 : act ? 1.4 : 0.8;
+      ctx.strokeStyle = foc ? "rgba(255,210,63,.95)" : gc("arc", (act ? 0.75 : 0.22) * k); ctx.lineWidth = foc ? 2.4 : act ? 1.4 : 0.8;
       ctx.beginPath(); ctx.moveTo(hx, hy); ctx.quadraticCurveTo(mx, my, px, py); ctx.stroke();
       if (!o.dim || foc) drawParticles(o, at);
     }
@@ -1196,17 +1230,17 @@ function drawRadar(t, dt) {
   let g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R); g.addColorStop(0, "rgba(10,60,40,.35)"); g.addColorStop(1, "rgba(0,20,14,.15)");
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
   ctx.font = "9px " + mono();
-  for (const d of [100, 500, 1000, 2500, 5000, 10000, 20000]) { const r = rOf(d); ctx.strokeStyle = "rgba(61,255,158,.18)"; ctx.lineWidth = 1; ctx.setLineDash([2, 4]); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(61,255,158,.5)"; ctx.fillText(d >= 1000 ? d / 1000 + "k km" : d + " km", cx + 4, cy - r - 3); }
-  ctx.strokeStyle = "rgba(61,255,158,.18)"; ctx.beginPath(); ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy); ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R); ctx.stroke();
-  for (let a = 0; a < 360; a += 10) { const s = Math.sin(a * D), c = -Math.cos(a * D), r2 = R + (a % 90 === 0 ? 10 : 5); ctx.strokeStyle = "rgba(61,255,158,.45)"; ctx.beginPath(); ctx.moveTo(cx + s * R, cy + c * R); ctx.lineTo(cx + s * r2, cy + c * r2); ctx.stroke(); }
-  ctx.font = "800 12px " + mono(); ctx.fillStyle = "#3dff9e";
+  for (const d of [100, 500, 1000, 2500, 5000, 10000, 20000]) { const r = rOf(d); ctx.strokeStyle = gc("you", .18); ctx.lineWidth = 1; ctx.setLineDash([2, 4]); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = gc("you", .5); ctx.fillText(d >= 1000 ? d / 1000 + "k km" : d + " km", cx + 4, cy - r - 3); }
+  ctx.strokeStyle = gc("you", .18); ctx.beginPath(); ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy); ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R); ctx.stroke();
+  for (let a = 0; a < 360; a += 10) { const s = Math.sin(a * D), c = -Math.cos(a * D), r2 = R + (a % 90 === 0 ? 10 : 5); ctx.strokeStyle = gc("you", .45); ctx.beginPath(); ctx.moveTo(cx + s * R, cy + c * R); ctx.lineTo(cx + s * r2, cy + c * r2); ctx.stroke(); }
+  ctx.font = "800 12px " + mono(); ctx.fillStyle = gc("you");
   [["N", 0], ["E", 90], ["S", 180], ["W", 270]].forEach(([l, a]) => ctx.fillText(l, cx + Math.sin(a * D) * (R + 22) - 4, cy - Math.cos(a * D) * (R + 22) + 4));
   // sweep (compass angle a -> canvas angle a - 90deg)
   const sw = (t / 1000 * 0.9) % (2 * Math.PI);
   if (ctx.createConicGradient) {
     const cg = ctx.createConicGradient(sw - Math.PI / 2 - 1.1, cx, cy);
-    cg.addColorStop(0, "rgba(61,255,158,0)"); cg.addColorStop(1.1 / (2 * Math.PI), "rgba(61,255,158,.38)"); cg.addColorStop(1.1 / (2 * Math.PI) + 0.0001, "rgba(61,255,158,0)"); cg.addColorStop(1, "rgba(61,255,158,0)");
+    cg.addColorStop(0, gc("you", 0)); cg.addColorStop(1.1 / (2 * Math.PI), gc("you", .38)); cg.addColorStop(1.1 / (2 * Math.PI) + 0.0001, gc("you", 0)); cg.addColorStop(1, gc("you", 0));
     ctx.fillStyle = cg; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, sw - Math.PI / 2 - 1.1, sw - Math.PI / 2); ctx.closePath(); ctx.fill();
   }
   ctx.strokeStyle = "rgba(160,255,200,.85)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.sin(sw) * R, cy - Math.cos(sw) * R); ctx.stroke();
@@ -1221,12 +1255,12 @@ function drawRadar(t, dt) {
     const glow = 0.35 + 0.65 * Math.exp(-(t - o.hit) / 2200);
     const x = cx + Math.sin(ang * D) * r, y = cy - Math.cos(ang * D) * r;
     const act = rate(p) > 0;
-    ctx.strokeStyle = `rgba(255,140,40,${(act ? 0.7 : 0.16) * glow})`; ctx.lineWidth = act ? 1.3 : 0.8; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
+    ctx.strokeStyle = gc("arc", (act ? 0.7 : 0.16) * glow); ctx.lineWidth = act ? 1.3 : 0.8; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
     drawParticles(o, (tt) => [cx + (x - cx) * tt, cy + (y - cy) * tt]);
     ctx.globalAlpha = glow; peerMarker(o, x, y, 1.1); ctx.globalAlpha = 1;
   }
   youMarker(cx, cy, t, null);
-  ctx.font = "800 10px " + mono(); ctx.fillStyle = "#3dff9e"; ctx.fillText("YOU", cx - 10, cy + 20);
+  ctx.font = "800 10px " + mono(); ctx.fillStyle = gc("you"); ctx.fillText("YOU", cx - 10, cy + 20);
   ctx.font = "10px " + mono(); ctx.fillStyle = "rgba(120,170,190,.7)";
   ctx.fillText(S && S.home ? `origin ${S.home.name || ""} ${S.home.lat.toFixed(2)}, ${S.home.lon.toFixed(2)}` : "origin unknown — start with --home \"lat,lon,Name\"", 14, 18);
 }
@@ -1251,7 +1285,7 @@ function drawSwarm(t, dt) {
   }
   const tr = S && S.torrents.find((q) => q.h === S.sel), pg = tr ? tr.pg : 0;
   ctx.lineWidth = 6; ctx.strokeStyle = "#0c2228"; ctx.beginPath(); ctx.arc(cx, cy, 34, 0, 7); ctx.stroke();
-  ctx.strokeStyle = pg >= 1 ? "#ffd23f" : "#3dff9e"; ctx.beginPath(); ctx.arc(cx, cy, 34, -Math.PI / 2, -Math.PI / 2 + pg * 2 * Math.PI); ctx.stroke();
+  ctx.strokeStyle = pg >= 1 ? "#ffd23f" : gc("you"); ctx.beginPath(); ctx.arc(cx, cy, 34, -Math.PI / 2, -Math.PI / 2 + pg * 2 * Math.PI); ctx.stroke();
   ctx.fillStyle = "#f2fbff"; ctx.font = "800 13px " + mono(); ctx.textAlign = "center"; ctx.fillText("YOU", cx, cy + 1);
   ctx.font = "10px " + mono(); ctx.fillStyle = "#8fb6c4"; ctx.fillText(tr ? (pg * 100).toFixed(1) + "%" : "all", cx, cy + 14); ctx.textAlign = "left";
 }
@@ -1315,7 +1349,7 @@ function peerTip(p) {
 function countryTip(c, ll) {
   const a = agg[c.c], ns = (v, p, n) => Math.abs(v).toFixed(2) + "°" + (v >= 0 ? p : n);
   const coord = `${ns(ll.lat, "N", "S")} ${ns(ll.lon, "E", "W")}`;
-  const un = unlockedCC.has(c.c) ? `<div class="l-y">★ region unlocked</div>` : "";
+  const un = (sharing.has(c.c) ? `<div class="l-g">◉ sharing right now: counts towards your globe</div>` : "") + (unlockedCC.has(c.c) ? `<div class="l-y">★ in your passport</div>` : `<div class="l-d">no passport stamp yet</div>`);
   if (!a) return `<div class="h"><span class="cc">${esc(c.c)}</span>${esc(c.nl.toUpperCase())}</div><div class="l-d">${aggAll[c.c] ? aggAll[c.c] + " peer(s) here, hidden by the focus filter" : "no peers here right now"}</div>${un}<div class="l-d">${coord} · click to fly here</div>`;
   return `<div class="h"><span class="cc">${esc(c.c)}</span>${esc(c.nl.toUpperCase())}</div>
   <div>${a.n} peer${a.n > 1 ? "s" : ""} · <span class="dn">↓ ${fmtR(a.dl)}</span> · <span class="up">↑ ${fmtR(a.ul)}</span></div>
@@ -1334,7 +1368,7 @@ function closeDrawer() { drawerKey = null; $("drawer").classList.remove("open");
 async function loadPeer() {
   if (!drawerKey) return;
   let d; try { d = await (await fetch(`/api/peer?h=${encodeURIComponent(drawerKey.h)}&k=${encodeURIComponent(drawerKey.k)}`)).json(); } catch (e) { return; }
-  if (!drawerKey) return;
+  if (!drawerKey || held) return;
   const dr = $("drawer"), scroll = dr.scrollTop, rawOpen = dr.querySelector("details") && dr.querySelector("details").open;
   if (d.gone) { if (!drawerLast) dr.innerHTML = `<button class="x" onclick="closeDrawer()">✕</button><div class="dh"><div class="ip">${esc(drawerKey.k)}</div></div><p class="l-p">This connection has closed.</p>`;
     else if (!dr.querySelector(".gone")) dr.querySelector(".dh").insertAdjacentHTML("beforeend", `<div class="gone l-p" style="margin-top:6px">● CONNECTION CLOSED — showing the last data seen</div>`); return; }
@@ -1352,6 +1386,7 @@ async function loadPeer() {
   <div class="host">${p.host ? esc(p.host) : d.host_done ? "<span class='l-d'>no reverse DNS name</span>" : "<span class='l-d'>resolving reverse DNS…</span>"}</div>
   <div class="badges">${badges.map((b) => `<span class="bd ${b[0]}"${T(b[2])}${BADGE_FX[b[2]] ? FXA([["flag", BADGE_FX[b[2]]]], 0) : ""}>${b[1]}</span>`).join("")}</div>
   <div class="fhint">Click an <b>underlined value</b> or a badge to focus every view on peers like this one.</div>${p.bad ? `<div class="l-p">⚠ ${esc(p.bad)}</div>` : ""}</div>
+  ${window.svPeer ? svPeer(p) : ""}
   ${window.plusDrawer ? plusDrawer(d) : ""}
   <div class="sec2"><h4>IDENTITY</h4><div class="kv">
     ${row("client", `<span class="flink"${FXA([["cl", p.cl]], 0)} title="Focus every view on ${esc(p.cl)} peers">${esc(p.cl)}</span>`)}${row("peer-id prefix", d.raw.peer_id_client ? `<code>${esc(d.raw.peer_id_client)}</code>` : null)}
@@ -1442,7 +1477,7 @@ function renderPeersView() {
     $("pBody").onclick = (e) => { const tr = e.target.closest("tr"); if (tr) openPeer(tr.dataset.h, tr.dataset.k); };
     el.querySelectorAll(".rg").forEach((g) => {
       g.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); const i = +g.dataset.i, c = PCOLS[i], x0 = e.clientX, w0 = pw(c); g.classList.add("drag");
-        const mv = (ev) => { PW[c[0]] = Math.max(40, Math.round(w0 + ev.clientX - x0)); applyPW(); };
+        const mv = (ev) => { PW[c[0]] = Math.max(40, Math.round(w0 + (ev.clientX - x0) / (g.currentCSSZoom || 1))); applyPW(); };
         const up = () => { g.classList.remove("drag"); removeEventListener("mousemove", mv); removeEventListener("mouseup", up); localStorage.setItem("ss.pcols", JSON.stringify(PW)); };
         addEventListener("mousemove", mv); addEventListener("mouseup", up); };
       g.ondblclick = (e) => { e.stopPropagation(); const i = +g.dataset.i; let mx = 50;
@@ -1486,12 +1521,12 @@ async function loadSec() {
 async function secPost(d) {
   let j = {};
   try { const r = await fetch("/api/security", { method: "POST", headers: { "Content-Type": "application/json", "X-SwarmScope": "1" }, body: JSON.stringify(d) }); j = await r.json(); }
-  catch (e) { j = { error: "SwarmScope didn't answer." }; }
+  catch (e) { j = { error: "Seed the World didn't answer." }; }
   if (j.error) alert(j.error);
   loadSec(); poll(); return j;
 }
 const CELL_FX = { INBOUND: "in", OUTBOUND: "out", UTP: "utp", IPV6: "v6", "VPN/PROXY": "vpn", DATACENTER: "dc", FLAGGED: "flagged", MOBILE: "mob" };
-const GRADE_COL = { A: "var(--g)", B: "#9dff3d", C: "var(--yellow)", D: "var(--orange)", F: "var(--pink)" };
+const GRADE_COL = { A: "var(--g)", B: "color-mix(in srgb, var(--g) 55%, var(--yellow))", C: "var(--yellow)", D: "var(--orange)", F: "var(--pink)" };
 const ST_TXT = { pass: "✔ PASS", warn: "! WARN", fail: "✖ FAIL", info: "i INFO" };
 function tog(act, on, title, desc, extra = "") { return `<div class="toggle${on ? " on" : ""}" data-act="${act}"${extra}><span class="sw"></span><span class="tx"><b>${title}</b><div>${desc}</div></span></div>`; }
 const CHK_GROUP = { vpn: "CONNECTION & VPN", bind: "CONNECTION & VPN", ks: "CONNECTION & VPN", proxy: "CONNECTION & VPN",
@@ -1527,7 +1562,7 @@ function renderSec(d) {
   const ksCard = `<div class="card"><h4>◆ KILL SWITCH<span class="r">${ks.trips ? `<span class="l-d">${ks.trips} trip(s) this session</span>` : ""}</span></h4>
       <button class="bigbtn ${ks.tripped ? "trip" : ks.armed ? "on" : ""}" data-act="arm">${ks.tripped ? "⚠ TRIPPED: TORRENTS STOPPED" : ks.armed ? "⛨ ARMED · CLICK TO DISARM" : "ARM KILL SWITCH"}</button>
       <div class="ksl"><div>state</div><div>${ksState}${ks.tripped ? ` <button class="btn" data-act="reset" style="margin-left:6px">reset</button>` : ""}</div>
-        <div${TT("Watched adapter", "The network adapter SwarmScope checks every 2 s. If it goes down or disappears while armed, the kill switch trips.")} class="u">VPN adapter</div><div>${ad ? `<b class="l-w">${esc(ad.name)}</b> <span class="l-d">${esc(ad.desc || "")}</span>` : "<span class='l-d'>none found</span>"}</div>
+        <div${TT("Watched adapter", "The network adapter Seed the World checks every 2 s. If it goes down or disappears while armed, the kill switch trips.")} class="u">VPN adapter</div><div>${ad ? `<b class="l-w">${esc(ad.name)}</b> <span class="l-d">${esc(ad.desc || "")}</span>` : "<span class='l-d'>none found</span>"}</div>
         <div>VPN</div><div>${vpnLine}</div>
         <div>watch</div><div><select id="ksIface">${adOpts}</select></div></div>
       ${tog("resume", ks.resume, "Restart torrents when the VPN is back", "After the VPN has been healthy for 15 s, start the torrents it stopped. Off = leave them stopped.")}
@@ -1541,7 +1576,7 @@ function renderSec(d) {
         <div${TT("qBittorrent binding", "qBittorrent → Options → Advanced → Network interface. Bound to the VPN adapter, it can't send a byte outside the VPN.")} class="u">bound to</div><div>${s.iface ? `<span class="l-g">${esc(s.iface)}</span>` : `<span class="l-p">any adapter (not bound)</span>`}</div></div>
       <div class="l-d sl">PUBLIC IP HISTORY · this session</div>
       <div class="iph">${(d.ip_hist || []).map((x) => `<div><span class="l-t">${fmtT(x.t)}</span><b class="${x.prot ? "l-g" : "l-p"}">${esc(x.ip)}</b> <span class="l-d">${esc(x.isp || "?")}${x.city ? " · " + esc(x.city) : ""}</span> ${x.prot ? "<span class='bdg l-y'>VPN</span>" : "<span class='bdg l-p'>HOME</span>"}</div>`).join("") || "<span class='l-d'>no change yet</span>"}</div>
-      <div class="note">A leak is your real (home ISP) address reaching peers. Three layers stop it, strongest first:<br>1. <b class="l-w">Bind qBittorrent to the VPN adapter</b> (qBittorrent → Options → Advanced → Network interface).<br>2. <b class="l-w">Your VPN app's own kill switch</b> (NordVPN → Settings → Kill Switch).<br>3. <b class="l-w">SwarmScope's kill switch</b>, which stops torrents within ~2 s.</div>
+      <div class="note">A leak is your real (home ISP) address reaching peers. Three layers stop it, strongest first:<br>1. <b class="l-w">Bind qBittorrent to the VPN adapter</b> (qBittorrent → Options → Advanced → Network interface).<br>2. <b class="l-w">Your VPN app's own kill switch</b> (NordVPN → Settings → Kill Switch).<br>3. <b class="l-w">Seed the World's kill switch</b>, which stops torrents within ~2 s.</div>
     </div>`;
   const expCard = `<div class="card"><h4>◆ WHO CAN SEE YOU<span class="r l-d">${n} peers</span></h4>
       <div class="shield"><span class="l-d">visible to</span> <b class="l-w">${n}</b> <span class="l-d">peers in</span> <b class="l-w">${s.countries}</b> <span class="l-d">countries on</span> <b class="l-w">${s.networks}</b> <span class="l-d">networks</span><br>
@@ -1577,7 +1612,7 @@ function renderSec(d) {
   const groups = {}; for (const c of checks) (groups[CHK_GROUP[c.id] || "OTHER"] = groups[CHK_GROUP[c.id] || "OTHER"] || []).push(c);
   const chkCards = CHK_ORDER.filter((g) => groups[g]).map((g) => { const cs = groups[g], cnt = (st) => cs.filter((c) => c.status === st).length;
     return `<div class="card"><h4>◆ ${g}<span class="r">${cnt("fail") ? `<span class="st fail">✖ ${cnt("fail")}</span> ` : ""}${cnt("warn") ? `<span class="st warn">! ${cnt("warn")}</span> ` : ""}<span class="st pass">✔ ${cnt("pass")}</span></span></h4>
-      ${cs.map((c) => `<div class="chk"><div><span class="st ${c.status}">${ST_TXT[c.status]}</span></div><div><div class="t">${esc(c.title)}${c.where ? `<small>${c.where === "here" ? "fix it in SwarmScope" : "change it in " + esc(c.where)}</small>` : ""}</div><div class="d">${esc(c.detail)}</div>${c.fix ? `<div class="f">→ ${esc(c.fix)}</div>` : ""}</div></div>`).join("")}</div>`; }).join("");
+      ${cs.map((c) => `<div class="chk"><div><span class="st ${c.status}">${ST_TXT[c.status]}</span></div><div><div class="t">${esc(c.title)}${c.where ? `<small>${c.where === "here" ? "fix it in Seed the World" : "change it in " + esc(c.where)}</small>` : ""}</div><div class="d">${esc(c.detail)}</div>${c.fix ? `<div class="f">→ ${esc(c.fix)}</div>` : ""}</div></div>`).join("")}</div>`; }).join("");
   const TLC = { ks: "KILL SWITCH", ban: "BAN", ip: "PUBLIC IP" };
   const timeline = (d.timeline || []).map((x) => `<div><span class="l-t">${fmtDT(x.t).slice(11)}</span><span class="tlk ${x.k}">${TLC[x.k] || x.k}</span><span class="${x.level === "alert" ? "l-p" : x.level === "ok" ? "l-g" : "l-w"}">${esc(x.msg)}</span></div>`).join("") || "<span class='l-d'>nothing yet: kill switch trips, bans and public IP changes show up here</span>";
   const thrSc = $("sThr") ? $("sThr").scrollTop : 0;
@@ -1608,14 +1643,14 @@ $("v6").addEventListener("click", async (e) => {
   const ks = secData.ks, act = b.dataset.act;
   if (act === "arm") {
     if (ks.tripped) return secPost({ action: "ks", reset: true });
-    if (!ks.armed && !confirm("Arm the kill switch?\n\nIf your VPN drops, SwarmScope will STOP every running torrent in qBittorrent" + (ks.resume ? ", then start them again once the VPN has been back for 15 seconds." : ". They stay stopped until you start them.") + "\n\nWatched adapter: " + (ks.adapter ? ks.adapter.name : "none found yet"))) return;
+    if (!ks.armed && !confirm("Arm the kill switch?\n\nIf your VPN drops, Seed the World will STOP every running torrent in qBittorrent" + (ks.resume ? ", then start them again once the VPN has been back for 15 seconds." : ". They stay stopped until you start them.") + "\n\nWatched adapter: " + (ks.adapter ? ks.adapter.name : "none found yet"))) return;
     return secPost({ action: "ks", armed: !ks.armed });
   }
   if (act === "reset") return secPost({ action: "ks", reset: true });
   if (act === "resume") return secPost({ action: "ks", resume: !ks.resume });
   if (act === "checkip") return secPost({ action: "ks", check_ip: !ks.check_ip });
   if (act === "sim") return secPost({ action: "simulate", vpn_up: !secData.demo_vpn });
-  if (act === "autoban") { if (!secData.autoban && !confirm("Turn on auto-ban?\n\nSwarmScope will ban every flagged leech client in qBittorrent as soon as it connects (and the ones connected now).")) return; return secPost({ action: "autoban", on: !secData.autoban }); }
+  if (act === "autoban") { if (!secData.autoban && !confirm("Turn on auto-ban?\n\nSeed the World will ban every flagged leech client in qBittorrent as soon as it connects (and the ones connected now).")) return; return secPost({ action: "autoban", on: !secData.autoban }); }
   if (act === "ban") { if (!confirm(`Ban ${b.dataset.k} in qBittorrent?`)) return; return secPost({ action: "ban", peers: [[b.dataset.h, b.dataset.k]] }); }
   if (act === "banw") { const w = secData.watchers || []; if (!w.length || !confirm(`Ban all ${w.length} suspected watchers in qBittorrent?\n\nThis is a guess based on behaviour; you can undo bans in qBittorrent's IP filtering settings.`)) return; return secPost({ action: "ban", peers: w.map((p) => [p.h, p.k]) }); }
   if (act === "banall") { if (!confirm(`Ban all ${secData.flagged.length} flagged peers in qBittorrent?`)) return; return secPost({ action: "ban", flagged: true }); }
@@ -1637,7 +1672,7 @@ document.addEventListener("mousedown", (e) => {
   lwDrag = { id, x0: e.clientX, w0: LW[id] || 150, g }; g.classList.add("drag");
 });
 addEventListener("mousemove", (e) => {
-  if (!lwDrag) return; const w = clamp(Math.round(lwDrag.w0 + e.clientX - lwDrag.x0), 50, 520); LW[lwDrag.id] = w;
+  if (!lwDrag) return; const w = clamp(Math.round(lwDrag.w0 + (e.clientX - lwDrag.x0) / (lwDrag.g.currentCSSZoom || 1)), 50, 520); LW[lwDrag.id] = w;
   document.querySelectorAll(`.bl[data-bl="${lwDrag.id}"]`).forEach((b) => b.style.setProperty("--lw", w + "px"));
 });
 addEventListener("mouseup", () => { if (!lwDrag) return; lwDrag.g.classList.remove("drag"); lwDrag = null; localStorage.setItem("ss.lw", JSON.stringify(LW)); });
@@ -1678,7 +1713,8 @@ function emblem(lvl, size = 44, locked = false) {
 }
 const lvlOf = (f, i) => (f.tiers[i] && f.tiers[i].level != null ? f.tiers[i].level : i);
 function embOf(f, i, size) { return i < 0 ? emblem(lvlOf(f, 0), size, true) : emblem(lvlOf(f, i), size); }
-let achData = null, achCat = "ALL", achShow = "all", achOpen = null, achTimer = null;
+let achData = null, achCat = "ALL", achShow = "all", achOpen = null, achTimer = null, achQ = "", achTier = -1, achOld = false;
+let achTab = localStorage.getItem("ss.achtab"); if (!["all", "latest", "got"].includes(achTab)) achTab = "all";
 async function loadAch() {
   clearTimeout(achTimer); if (view !== 7) return;
   try { achData = await (await fetch("/api/achievements", { cache: "no-store" })).json(); renderAch(); if (achOpen) renderAchModal(); } catch (e) {}
@@ -1689,24 +1725,38 @@ function fmtUnit(v, u) {
   return { bytes: fmtB, rate: fmtR, dur: fmtDur, km: km, ms: (x) => (+x).toFixed(1) + " ms", pct: (x) => (+x).toFixed(1) + "%", ratio: (x) => (+x).toFixed(2) }[u]?.(v) ?? fmtN(v);
 }
 
+/** Every tier you have, oldest first, numbered in the order you got them. */
+function achGot(a) {
+  const got = []; a.families.forEach((f) => f.tiers.forEach((t, i) => { if (t.rec) got.push({ f, t, i }); }));
+  got.sort((x, y) => x.t.rec.t - y.t.rec.t || x.i - y.i); got.forEach((x, i) => { x.no = i + 1; }); return got;
+}
+const achWords = () => achQ.toLowerCase().split(/\s+/).filter(Boolean);
+const achHit = (hay) => { const h = hay.join(" ").toLowerCase(); return achWords().every((w) => h.includes(w)); };
+const recHit = ({ f, t }) => { const c = t.rec.conn || {}; return achHit([f.name, f.cat, t.name, t.desc, t.rec.torrent, c.ip, c.city, c.country, c.client, c.isp, fmtDT(t.rec.t)]); };
+const recVia = (r) => { const c = r.conn; return [c && c.ip ? `via ${c.ip}${c.city ? " · " + c.city : ""}${c.country ? ", " + c.country : ""}` : "", r.torrent || ""].filter(Boolean).join(" · "); };
 function latestAch(a) {
-  const got = [];
-  for (const f of a.families) f.tiers.forEach((t, i) => { if (t.rec) got.push({ f, t, i }); });
-  got.sort((x, y) => y.t.rec.t - x.t.rec.t);
-  const top = got.slice(0, 8);
+  const top = achGot(a).reverse().slice(0, 10), list = top.filter(recHit);
   const ago = (t) => { const d = Date.now() / 1000 - t; return d < 60 ? "just now" : d < 3600 ? Math.floor(d / 60) + " min ago" : d < 86400 ? Math.floor(d / 3600) + " h ago" : fmtDT(t).slice(0, 10); };
-  return `<h3 class="sect">LATEST ACHIEVEMENTS <span class="l-d" style="letter-spacing:0;font-weight:400">· newest first</span></h3>
-    <div class="latest">${top.map(({ f, t, i }) => `<div class="lach" data-id="${f.id}">${emblem(lvlOf(f, i), 34)}<div style="min-width:0">
-      <div class="n">${esc(f.name)}</div><div class="c">${esc(t.name.toUpperCase())} · ${ago(t.rec.t)}</div>
-      <div class="d">${esc(t.desc)}</div>${t.rec.conn && t.rec.conn.ip ? `<div class="v">via ${esc(t.rec.conn.ip)}${t.rec.conn.city ? " · " + esc(t.rec.conn.city) : ""}</div>` : ""}</div></div>`).join("")
-      || `<div class="l-d" style="padding:10px 2px">Nothing unlocked yet. Leave it running and they'll show up here.</div>`}</div>`;
+  return `<div class="latest">${list.map(({ f, t, i, no }) => `<div class="lach" data-id="${f.id}">${emblem(lvlOf(f, i), 34)}<div style="min-width:0"><span class="no">#${no}</span>
+      <div class="n">${esc(f.name)}</div><div class="c">${esc(t.name.toUpperCase())} · ${ago(t.rec.t)} · +${t.points} PTS</div>
+      <div class="d">${esc(t.desc)}</div><div class="v">${esc(recVia(t.rec))}</div></div></div>`).join("")}</div>
+    ${list.length ? "" : top.length ? `<p class="l-d">None of your latest 10 match "${esc(achQ)}". <button class="btn" data-atab="got">SEARCH ALL RECEIVED</button></p>` : `<p class="l-d">Nothing unlocked yet. Leave it running and they'll show up here.</p>`}`;
+}
+function receivedAch(a) {
+  const all = achGot(a), list = all.filter((x) => (achCat === "ALL" || x.f.cat === achCat) && (achTier < 0 || lvlOf(x.f, x.i) === achTier) && recHit(x)); if (!achOld) list.reverse();
+  const days = new Map(); for (const x of list) { const d = fmtDT(x.t.rec.t).slice(0, 10); days.set(d, (days.get(d) || []).concat(x)); }
+  return `<div class="toolbar">${[-1, 0, 1, 2, 3, 4].map((i) => `<button class="chip${i === achTier ? " on" : ""}" data-tier="${i}">${i < 0 ? "ANY TIER" : a.tier_names[i].toUpperCase()}</button>`).join("")}<span style="margin-left:auto"></span><button class="chip${achOld ? "" : " on"}" data-ord="0">NEWEST FIRST</button><button class="chip${achOld ? " on" : ""}" data-ord="1">OLDEST FIRST</button></div>
+    <div class="l-d" style="font-size:11px">${list.length === all.length ? `All ${all.length} received, numbered in the order you got them.` : `${list.length} of ${all.length} received.`} Click one for its details.</div>
+    ${[...days].map(([d, xs]) => `<div class="rday">${d} <span>· ${xs.length} received</span></div>${xs.map(({ f, t, i, no }) => `<div class="rcv" data-id="${f.id}"><span class="no">#${no}</span>${emblem(lvlOf(f, i), 28)}<div style="min-width:0"><div class="n">${esc(f.name)}<span>${esc(t.name.toUpperCase())}</span></div><div class="d">${esc(t.desc)}</div><div class="v">${esc(recVia(t.rec))}</div></div><div class="w"><b>${fmtDT(t.rec.t).slice(11)}</b><br>+${t.points} pts</div></div>`).join("")}`).join("")
+      || `<p class="l-d">${all.length ? "Nothing received matches that." : "Nothing unlocked yet. Leave it running and they'll show up here."}</p>`}`;
 }
 function renderAch() {
   const a = achData; if (!a) return;
-  const s = a.summary, r = s.rank, el = $("v7"), sc = el.scrollTop;
+  const s = a.summary, r = s.rank, el = $("v7");
   const cats = ["ALL"].concat([...new Set(a.families.map((f) => f.cat))]);
   let fams = a.families.filter((f) => achCat === "ALL" || f.cat === achCat);
   if (achShow === "got") fams = fams.filter((f) => f.got); else if (achShow === "todo") fams = fams.filter((f) => f.got < f.tiers.length);
+  if (achQ.trim()) fams = fams.filter((f) => achHit([f.name, f.cat, f.how].concat(f.tiers.map((t) => t.name + " " + t.desc))));
   const complete = a.families.filter((f) => f.got === f.tiers.length).length;
   const rp = r.next_at ? (r.points - r.floor) / (r.next_at - r.floor) : 1;
   const card = (f) => {
@@ -1721,7 +1771,14 @@ function renderAch() {
   let grid;
   if (achCat === "ALL") grid = cats.slice(1).map((c) => { const fs = fams.filter((f) => f.cat === c); return fs.length ? `<h3 class="sect">${esc(c.toUpperCase())} <span class="l-d" style="letter-spacing:0;font-weight:400">· ${fs.reduce((x, f) => x + f.got, 0)} / ${fs.reduce((x, f) => x + f.tiers.length, 0)} tiers</span></h3><div class="agrid">${fs.map(card).join("")}</div>` : ""; }).join("");
   else grid = `<div class="agrid" style="margin-top:12px">${fams.map(card).join("")}</div>`;
-  el.innerHTML = `<div class="card"><div class="rankcard"><div class="hex rankhex ${TIER_CLS[Math.min(4, Math.floor((r.level - 1) / 1.6))]}">${r.level}</div>
+  const catChips = cats.map((c) => `<button class="chip${c === achCat ? " on" : ""}" data-cat="${esc(c)}">${esc(c.toUpperCase())}</button>`).join("");
+  const tabs = `<div class="atabs">${[["all", `ALL ACHIEVEMENTS`], ["latest", "LATEST 10"], ["got", `RECEIVED · ${s.unlocked}`]].map(([k, t]) => `<button class="chip${k === achTab ? " on" : ""}" data-atab="${k}">${t}</button>`).join("")}
+    <input id="achQ" placeholder="${{ all: "search achievements…", latest: "search the latest 10…", got: "search name, city, torrent, date…" }[achTab]}" value="${esc(achQ)}" aria-label="Search achievements"></div>`;
+  if (achTab === "latest") return redraw(el, tabs + latestAch(a));
+  if (achTab === "got") return redraw(el, tabs + `<div class="toolbar">${catChips}</div>` + receivedAch(a));
+  if (!fams.length) grid = `<p class="l-d" style="margin-top:14px">No achievement matches${achQ ? ` "${esc(achQ)}"` : " that filter"}.</p>`;
+  // while searching, only the results: the rank and the challenges are one click (or Esc) away
+  redraw(el, tabs + (achQ.trim() ? "" : `<div class="card"><div class="rankcard"><div class="hex rankhex ${TIER_CLS[Math.min(4, Math.floor((r.level - 1) / 1.6))]}">${r.level}</div>
       <div><div class="l-d" style="font-size:10.5px;letter-spacing:2px">YOUR RANK · LEVEL ${r.level} / ${a.ranks.length}</div><div class="rank-n">${esc(r.name.toUpperCase())}</div>
       <div class="pbar" style="height:7px;margin-top:8px"><i style="width:${(rp * 100).toFixed(1)}%;background:var(--yellow)"></i></div>
       <div class="pv"><span><b class="l-w">${fmtN(r.points)}</b> points</span><span>${r.next ? `${fmtN(r.next_at - r.points)} to <b class="l-w">${esc(r.next)}</b>` : "max rank"}</span></div></div></div>
@@ -1729,25 +1786,25 @@ function renderAch() {
       <span class="l-d u"${TT("Ranks", a.ranks.map((x) => x[1] + ": " + fmtN(x[0]) + " pts").join("\n"))}>all ranks</span></div></div>
     <div class="asum"><div><b>${s.unlocked} / ${s.total}</b><span>TIERS UNLOCKED</span><div class="bar"><i style="width:${s.unlocked / s.total * 100}%;background:var(--yellow)"></i></div></div>
       <div><b>${complete} / ${a.families.length}</b><span>ACHIEVEMENTS MAXED</span></div>
-      <div><b>${s.regions} / ${s.regions_total}</b><span>REGIONS UNLOCKED</span><div class="bar"><i style="width:${s.regions / s.regions_total * 100}%"></i></div></div>
+      <div data-gopass title="Open your passport"><b>${s.regions} / ${s.regions_total}</b><span>COUNTRIES · open passport ›</span><div class="bar"><i style="width:${s.regions / s.regions_total * 100}%"></i></div></div>
       <div><b>${s.continents} / 6</b><span>CONTINENTS</span></div><div><b>${fmtN(s.unique)}</b><span>UNIQUE PEERS · since ${fmtDT(a.since).slice(0, 10)}</span></div></div>
-    ${window.chalHTML ? chalHTML() : ""}
-    ${latestAch(a)}
-    <div class="toolbar" style="margin-top:12px">${cats.map((c) => `<button class="chip${c === achCat ? " on" : ""}" data-cat="${esc(c)}">${esc(c.toUpperCase())}</button>`).join("")}
+    ${window.chalHTML ? chalHTML() : ""}`) + `
+    <div class="toolbar" style="margin-top:12px">${catChips}
       <span style="margin-left:auto"></span>${[["all", "SHOW ALL"], ["got", "UNLOCKED"], ["todo", "NOT MAXED"]].map(([k, t]) => `<button class="chip${k === achShow ? " on" : ""}" data-show="${k}">${t}</button>`).join("")}</div>
     <div class="l-d" style="font-size:11px">Click any achievement for every tier, when you got it and the connection that did it.</div>
-    ${grid}
-    <h3 class="sect">REGIONS UNLOCKED // first connection from each country</h3>
-    <div class="twrap"><table class="pt"><thead><tr><th>#</th><th>CC</th><th>COUNTRY</th><th>CONTINENT</th><th>FIRST SEEN</th><th>CONNECTION</th><th>CITY</th><th>CLIENT</th><th>TORRENT</th></tr></thead><tbody>
-    ${a.regions.slice().reverse().map((x) => `<tr data-flycc="${esc(x.cc)}" title="Click to fly to ${esc(x.name)} on the globe"><td class="l-y">#${x.n}</td><td class="l-g">${esc(x.cc)}</td><td class="l-w">${esc(x.name)}</td><td class="l-d">${esc(x.ct || "")}</td><td>${fmtDT(x.t)}</td>
-      <td class="l-ip">${esc(x.conn && x.conn.ip)}${x.conn && x.conn.port ? ":" + x.conn.port : ""}</td><td>${esc(x.conn && x.conn.city || "")}</td><td>${esc(x.conn && x.conn.client || "")}</td><td class="l-d">${esc(x.torrent || "")}</td></tr>`).join("") || `<tr><td colspan="9" class="l-d">no regions yet</td></tr>`}
-    </tbody></table></div>`;
-  el.scrollTop = sc;
+    ${grid}`);
 }
+$("v7").addEventListener("input", (e) => { if (e.target.id === "achQ") { achQ = e.target.value; renderAch(); } });
+$("v7").addEventListener("keydown", (e) => { if (e.target.id === "achQ" && e.key === "Escape") { if (achQ) { achQ = ""; renderAch(); } else e.target.blur(); } });
 $("v7").addEventListener("click", (e) => {
-  const c = e.target.closest("[data-cat]"); if (c) { achCat = c.dataset.cat; return renderAch(); }
-  const sh = e.target.closest("[data-show]"); if (sh) { achShow = sh.dataset.show; return renderAch(); }
-  const a = e.target.closest(".ach[data-id], .lach[data-id]"); if (a) { achOpen = a.dataset.id; renderAchModal(); $("modal").classList.add("on"); }
+  const at = (a) => e.target.closest(`[${a}]`), go = () => setTimeout(renderAch); let x;   // after the click is over, so the redraw isn't skipped
+  if ((x = at("data-atab"))) { achTab = x.dataset.atab; localStorage.setItem("ss.achtab", achTab); $("v7").scrollTop = 0; return go(); }
+  if ((x = at("data-cat"))) { achCat = x.dataset.cat; return go(); }
+  if ((x = at("data-show"))) { achShow = x.dataset.show; return go(); }
+  if ((x = at("data-tier"))) { achTier = +x.dataset.tier; return go(); }
+  if ((x = at("data-ord"))) { achOld = x.dataset.ord === "1"; return go(); }
+  if (at("data-gopass")) return setView(13);
+  const a = e.target.closest(".ach[data-id], .lach[data-id], .rcv[data-id]"); if (a) { achOpen = a.dataset.id; renderAchModal(); $("modal").classList.add("on"); }
 });
 function renderAchModal() {
   const f = achData && achData.families.find((x) => x.id === achOpen); if (!f) return;
@@ -1847,11 +1904,11 @@ function renderNerds(n) {
     <div class="np"><h4>◆ THROUGHPUT<span class="r l-d">last 3 min</span></h4><div class="lg"><span><i style="background:#4fc3f7"></i>download</span><span><i style="background:#ff8a65"></i>upload</span></div><canvas id="thrSpark"></canvas>
       ${kv([["this session ↓ / ↑", `${fmtB(q.dl_info_data)} / ${fmtB(q.up_info_data)}`, "Since qBittorrent last started."], ["all-time ↓ / ↑", `${fmtB(q.alltime_dl)} / ${fmtB(q.alltime_ul)}`, "qBittorrent's lifetime counters."], ["all-time ratio", q.global_ratio, "Uploaded ÷ downloaded, all-time."], ["wasted this session", fmtB(q.total_wasted_session), "Data thrown away: failed hash checks and duplicate pieces."]])}</div>
   </div>
-  <h3 class="sect">UNDER THE HOOD</h3><p class="sd">SwarmScope's own engine, the lookups it does, and qBittorrent's internals and settings.</p>
+  <h3 class="sect">UNDER THE HOOD</h3><p class="sd">Seed the World's own engine, the lookups it does, and qBittorrent's internals and settings.</p>
   <div class="ngrid">
-    <div class="np"><h4>◆ SWARMSCOPE ENGINE</h4>${kv([["uptime", fmtDur(e.uptime), "How long SwarmScope has been running."], ["poll ticks", fmtN(e.ticks), "SwarmScope asks qBittorrent for updates once a second; this counts those rounds."], ["average tick", e.tick_ms != null ? e.tick_ms + " ms" : "—", "Time one polling round takes."],
+    <div class="np"><h4>◆ SEED THE WORLD ENGINE</h4>${kv([["uptime", fmtDur(e.uptime), "How long Seed the World has been running."], ["poll ticks", fmtN(e.ticks), "Seed the World asks qBittorrent for updates once a second; this counts those rounds."], ["average tick", e.tick_ms != null ? e.tick_ms + " ms" : "—", "Time one polling round takes."],
       ["API calls", fmtN(e.api_calls), "Requests sent to qBittorrent's Web API."], ["API data read", fmtB(e.api_bytes), "Bytes received from the Web API."], ["API latency median / 95th %", e.api_p50 != null ? `${e.api_p50} / ${e.api_p95} ms` : "—", "How fast qBittorrent answers."],
-      ["maindata rid", fmtN(e.md_rid), "qBittorrent's update counter: it only sends what changed since this number."], ["torrents tracked", e.tracked_torrents, "Torrents whose peer lists SwarmScope follows."], ["events logged", fmtN(e.events), "Lines printed to the console log."],
+      ["maindata rid", fmtN(e.md_rid), "qBittorrent's update counter: it only sends what changed since this number."], ["torrents tracked", e.tracked_torrents, "Torrents whose peer lists Seed the World follows."], ["events logged", fmtN(e.events), "Lines printed to the console log."],
       ["IPs known", fmtN(e.ipmeta), "Distinct peer IPs seen this run."], ["connects / disconnects", `${fmtN(e.connects)} / ${fmtN(e.disconnects)}`, "Connections opened and closed this run."]])}</div>
     <div class="np"><h4>◆ LOOKUPS</h4>${kv([["geo source", esc(e.geo_source), "Where city/ISP data comes from. --no-geo turns it off."], ["geo cache entries", fmtN(e.geo_cache), "IPs remembered on disk for 30 days, so they're not looked up again."], ["geo queue", e.geo_queue, "IPs waiting for a lookup."],
       ["geo ok / failed", `${fmtN(e.geo_ok)} / ${fmtN(e.geo_fail)}`, "Lookups that returned a location / didn't."], ["cache hits", fmtN(e.geo_hits), "Lookups answered from the cache."], ["batches sent", fmtN(e.geo_batches), "Requests to ip-api.com (up to 100 IPs each)."],
@@ -1894,5 +1951,6 @@ poll(); setInterval(poll, 1000);
 requestAnimationFrame(frame);
 </script>
 <script src="/plus.js"></script>
+<script src="/seed.js"></script>
 </body>
 </html>
