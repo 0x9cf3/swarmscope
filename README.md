@@ -33,8 +33,8 @@ Everything happens on your own PC. There's no account, no cloud, no telemetry, a
 | You need | Notes |
 |---|---|
 | **Windows 10 or 11** (64-bit) | The kill switch, tray icon, encrypted password storage and Start with Windows use Windows features. |
-| **qBittorrent, latest version** | Get it from [qbittorrent.org](https://www.qbittorrent.org/download). SwarmScope talks to qBittorrent's Web UI, so keep qBittorrent up to date. It's tested on qBittorrent 5.2. |
-| **qBittorrent's Web UI turned on** | One setting, covered in [Setup](#setup). |
+| **qBittorrent, latest version** | Don't have it? SwarmScope can install it for you, or get it from [qbittorrent.org](https://www.qbittorrent.org/download). Keep it up to date: SwarmScope talks to qBittorrent's Web UI, and it's tested on qBittorrent 5.2. |
+| **qBittorrent's Web UI turned on** | SwarmScope turns it on for you. See [Setup](#setup). |
 | **Microsoft Edge, Chrome or Brave** | For the dashboard's own window. Edge comes with Windows, so you already have it. |
 
 **You don't need Python.** `SwarmScope.exe` has everything built in. Python 3.12 or newer is only needed if you want to [run or build it from source](#build-from-source).
@@ -139,23 +139,43 @@ On top of the scores:
 ### 🔔 Alerts and comfort
 
 - **Phone alerts** through ntfy, Discord or Telegram for kill switch trips, finished downloads, failed leak tests, high-threat peers, bans and unlocks. You choose which.
+- **Setup wizard:** installs qBittorrent, turns on its Web UI with a random password, binds it to your VPN, or finds a portable copy. No settings to hunt for.
 - **Its own app window**, a **tray icon**, an optional **start with Windows** setting, and Windows notifications.
 - **5 themes:** Netrunner, Amber CRT, Ice, Synthwave and Mono. Optional sounds, and a bell that silences unlock pop-ups.
 - **Keyboard shortcuts:** `1`–`9` switch tabs, `G` `M` `R` `S` switch world views, `T` toggles the terminal, `Esc` closes panels.
 
 ## Setup
 
-1. **Turn on qBittorrent's Web UI:** **Tools → Options → Web UI**
-   - Tick **Web User Interface (Remote control)**.
-   - Set **IP address** to `127.0.0.1`, so nothing else on your network can reach it.
-   - Either set a username and password, or tick **Bypass authentication for clients on localhost**.
-2. **Start SwarmScope.exe.** The dashboard opens in its own window and a globe icon appears in the system tray (Windows 11 may hide it under the **^** arrow).
-3. **If qBittorrent needs a password,** SwarmScope asks once and stores it encrypted with Windows DPAPI.
-4. **Recommended:** bind qBittorrent to your VPN (**Options → Advanced → Network interface → your VPN adapter**) and arm the kill switch. The leak test confirms both.
+**Start `SwarmScope.exe`.** If it can't reach qBittorrent, it shows a setup screen that does the work for you:
 
-Right-click the tray icon to **open the dashboard**, turn **Start with Windows** on or off, or **quit**. Closing the dashboard window doesn't stop SwarmScope; the kill switch and Guard keep running in the tray.
+| Choice | What it does |
+|---|---|
+| **⬇ Install it for me** | Installs the latest qBittorrent with Windows' own installer (winget), then sets it up. Windows asks for permission once. Without winget, it opens qBittorrent's download page and carries on when the install is done. |
+| **⚙ Set it up for me** | Turns on qBittorrent's Web UI for this PC only (`127.0.0.1`), with a strong random password that SwarmScope keeps encrypted. It backs up qBittorrent's settings first, closes and restarts qBittorrent once, and can bind it to your VPN adapter. Your torrents aren't touched. |
+| **📂 Browse…** | For qBittorrent in a folder of its own or a portable copy: pick its `qbittorrent.exe` and SwarmScope uses that one. |
+| **🔌 It's already set up** | Connect with the Web UI address and login you already use. |
+
+If qBittorrent is set up but closed, the screen shows a **Start qBittorrent** button instead. The same screen is in **Settings → qBittorrent connection** whenever you want to run it again.
+
+The first time qBittorrent starts, it shows its legal notice. Read it and click **I Agree**: SwarmScope never clicks it for you.
+
+A globe icon sits in the system tray (Windows 11 may hide it under the **^** arrow). Right-click it to **open the dashboard**, turn **Start with Windows** on or off, or **quit**. Closing the dashboard window doesn't stop SwarmScope; the kill switch and Guard keep running in the tray.
+
+**Recommended:** turn on the kill switch in **Security**, then run the leak test. It confirms qBittorrent only talks through your VPN.
 
 **Just want to look around?** Run `SwarmScope.exe --demo` for a simulated swarm. No qBittorrent needed.
+
+<details>
+<summary><b>Prefer to set up qBittorrent by hand?</b></summary>
+
+1. In qBittorrent, open **Tools → Options → Web UI**.
+2. Tick **Web User Interface (Remote control)**.
+3. Set **IP address** to `127.0.0.1`, so nothing else on your network can reach it.
+4. Set a username and password. qBittorrent 5 won't start its Web UI without them. If you also tick **Bypass authentication for clients on localhost**, SwarmScope won't need them.
+5. In SwarmScope, choose **It's already set up** and enter the address (`http://127.0.0.1:8080` by default) and the login.
+6. Optional: bind qBittorrent to your VPN under **Options → Advanced → Network interface** (NordLynx for NordVPN).
+
+</details>
 
 ### Options
 
@@ -167,6 +187,7 @@ Right-click the tray icon to **open the dashboard**, turn **Start with Windows**
 | `--no-geo` | Don't look up locations online (see [Privacy](#privacy-and-security)) |
 | `--no-ping` | Don't ping peers |
 | `--port 8765` | Dashboard port |
+| `--qb-profile DIR` | qBittorrent's profile folder, if you start qBittorrent with `--profile` |
 | `--browser` | Open in a normal browser tab instead of its own window |
 | `--no-browser` | Don't open the dashboard at startup |
 
@@ -179,6 +200,7 @@ SwarmScope is a security tool, so here is exactly what it does with your data:
 - **Phone alerts** go only to the services you set up yourself.
 - **Your data stays local** in `%LOCALAPPDATA%\SwarmScope`. Alert tokens and your qBittorrent password are encrypted with Windows DPAPI, so they're useless on another PC.
 - **Pings and names:** SwarmScope pings the peers you're already connected to (`--no-ping` turns that off) and looks up their reverse DNS names through your normal DNS server.
+- **The setup screen** only goes online when you click **Install it for me**: winget downloads qBittorrent's official installer and checks its hash. **Set it up for me** edits qBittorrent's settings file on your PC, after saving a backup next to it (`qBittorrent.ini.before-swarmscope-….bak`).
 - **No telemetry, no accounts, no update checks.**
 
 ## FAQ

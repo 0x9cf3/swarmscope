@@ -362,6 +362,7 @@ async function loadSettings() { const d = await pget("settings"); if (!d || view
 function renderSettings() {
   const d = PX.settings, A = d.alerts, el = $("v12"), cur = localStorage.getItem("ss.theme") || "netrunner";
   const snd = localStorage.getItem("ss.sound") === "1", vol = +(localStorage.getItem("ss.vol") || 0.4);
+  const wzOpen = !!el.querySelector("details.wzdet[open]");
   const EV = [["ks", "Kill switch trips or the VPN drops"], ["leak", "Leak test fails"], ["threat", "A threat (score 60+) is banned"], ["ban", "You ban someone by hand"], ["done", "A download finishes or the disk is nearly full"], ["ach", "An achievement unlocks"]];
   el.innerHTML = `<h3 class="sect" style="margin-top:0">SETTINGS</h3><div class="sg2">
   <div class="card"><h4>◆ THEME</h4><div class="themes">${THEMES.map(([k, n, c]) => `<button class="xth${k === cur ? " on" : ""}" data-thm="${k}"><i style="background:${c}"></i>${n}</button>`).join("")}</div>
@@ -376,11 +377,12 @@ function renderSettings() {
     <div class="l-d sl" style="margin-top:6px">SEND AN ALERT WHEN</div>${EV.map(([k, t]) => `<label class="day" style="display:block"><input type="checkbox" class="aev" data-ev="${k}"${A.ev[k] ? " checked" : ""}> ${t}</label>`).join("")}
     ${d.alert_log.length ? `<div class="l-d sl" style="margin-top:6px">RECENT</div>${d.alert_log.map((x) => `<div style="font-size:11px">${x.ok ? "<span class='l-g'>✔</span>" : "<span class='l-p'>✖</span>"} ${fmtT(x.t)} ${esc(x.to)} ${x.ok ? "" : "· " + esc(x.err)}</div>`).join("")}` : ""}</div>
   <div class="card"><h4>◆ QBITTORRENT CONNECTION</h4>${d.demo ? `<p class="sub">This is the demo: it simulates qBittorrent. Start SwarmScope without --demo to connect to yours.</p>` : `<div class="kv"><div>Web UI</div><div>${esc(d.qb.url || "?")}</div><div>user</div><div>${esc(d.qb.user || "none (localhost bypass)")}</div><div>remembered</div><div>${d.qb.saved ? "yes" : "no (from the command line)"}</div></div>
-    <details style="margin-top:8px"><summary class="l-c" style="cursor:pointer">Connect to a different qBittorrent</summary>${setupForm(d.qb.url)}</details>`}
+    <details class="wzdet" style="margin-top:8px"${wzOpen ? " open" : ""}><summary class="l-c" style="cursor:pointer">Set up qBittorrent again, or connect to a different one</summary><div class="wiz" style="margin-top:10px"></div></details>`}
     ${sw("bootg2", d.boot_guard, "Boot guard: arm the kill switch at startup", "")}</div>
-  <div class="card"><h4>◆ COMING WITH THE DESKTOP APP</h4><p class="sub">These need SwarmScope to run as its own Windows program rather than a web page, so they arrive with the .exe:</p>
-    <div style="font-size:11.5px;line-height:1.7">• Tray icon with the kill switch state and quick pause<br>• Start with Windows<br>• Automatic updates<br>• Transmission and Deluge, and several machines in one dashboard</div></div>
+  <div class="card"><h4>◆ COMING NEXT</h4><p class="sub">On the roadmap:</p>
+    <div style="font-size:11.5px;line-height:1.7">• Automatic updates<br>• Transmission and Deluge, and several machines in one dashboard</div></div>
   </div>`;
+  if (wzOpen) { wzDraw(true); }
 }
 function setupForm(url) {
   return `<div class="setup"><div class="frow"><span>address</span><input id="suU" value="${esc(url || "http://127.0.0.1:8080")}" style="flex:1"></div>
@@ -432,15 +434,89 @@ function ssSound(e, force) {
   } catch (x) {}
 }
 
-// ------------------------------------------------------------------ first-run setup when qBittorrent can't be reached
+// ------------------------------------------------------------------ qBittorrent setup wizard (NO SIGNAL screen and Settings)
+let WZ = null, wzT = 0, wzMan = false, wzRun = false;
+async function wzPoll() {
+  clearTimeout(wzT);
+  if (![...document.querySelectorAll(".wiz")].some((b) => b.offsetParent)) return;
+  const w = await pget("qbsetup");
+  if (w && !w.error) {
+    const j = w.job, run = !!(j && j.state === "running");
+    if (wzRun && !run && j) pnote("SETUP", j.msg);
+    wzRun = run; WZ = w; wzDraw();
+  }
+  wzT = setTimeout(wzPoll, WZ && WZ.job && WZ.job.state === "running" ? 1000 : 2500);
+}
+function wzDraw(force) {
+  if (!WZ) return;
+  const w = WZ, key = JSON.stringify([w.exe, w.version, w.running, w.webui, w.vpn, w.bound, w.picked, w.winget, wzMan,
+    w.job && [w.job.state, w.job.msg, w.job.hint, w.job.log.length]]);
+  document.querySelectorAll(".wiz").forEach((b) => {
+    if (!force && b.dataset.k === key) return;
+    if (b.contains(document.activeElement) && document.activeElement.tagName === "INPUT" && !force) return;
+    b.dataset.k = key; b.innerHTML = wzHTML(w);
+  });
+}
+function wzHTML(w) {
+  if (w.demo) return `<p class="sub">This is the demo: it simulates qBittorrent. Start SwarmScope without --demo to connect to yours.</p>`;
+  if (!w.win) return `<p class="sub">Automatic setup is Windows-only. Connect by hand:</p>${setupForm(w.url)}`;
+  const j = w.job, wu = w.webui || {};
+  let h = `<div class="wzfound">${w.exe
+    ? `<span class="l-g">✔</span> <b>qBittorrent ${esc(w.version || "")}</b>${w.portable ? " (portable)" : ""} · ${w.running ? "running" : "not running"} · Web UI ${wu.enabled ? "on, port " + wu.port : "off"}<br><span class="l-d">${esc(w.exe)}</span>`
+    : `<span class="l-y">●</span> SwarmScope can't find qBittorrent on this PC. Install it, or Browse if it's in a folder of its own.`}</div>`;
+  if (j && j.state === "running") {
+    return h + `<div class="wzrun"><div class="wzmsg"><span class="spin"></span>${esc(j.msg)}</div>${j.hint ? `<div class="wzhint">${esc(j.hint)}</div>` : ""}
+      <div class="wzlog">${j.log.slice(0, -1).map((l) => `<div><span class="l-g">✔</span> ${esc(l[1])}</div>`).join("")}</div><button class="btn" data-wz="cancel">CANCEL</button></div>`;
+  }
+  if (j && j.state) h += `<div class="wzres ${j.state === "done" ? "ok" : "bad"}">${j.state === "done" ? "✔" : "✖"} ${esc(j.msg)}</div>`;
+  const startIt = w.exe && !w.running && !w.connected;
+  const rec = w.connected || (startIt && wu.enabled) ? "" : !w.exe ? "install" : wu.enabled && wu.bypass ? "connect" : "configure";
+  if (startIt) h += `<div class="wzstart"><span><b>qBittorrent isn't running.</b>${wu.enabled ? " Its Web UI is already on, so starting it is probably all it needs." : ""}</span><button class="btn yel" data-wz="start">START QBITTORRENT</button></div>`;
+  const card = (k, title, body, btn) => `<div class="wzc${rec === k ? " rec" : ""}"><div class="wzt">${title}${rec === k ? `<span class="wzbadge">RECOMMENDED</span>` : ""}</div><div class="wzb">${body}</div>${btn}</div>`;
+  const vpn = w.bound ? `<div class="l-g" style="margin-top:6px">✔ Already bound to ${esc(w.bound)}.</div>`
+    : w.vpn ? `<label class="wzchk"><input type="checkbox" class="wzvpn" checked><span>Bind it to <b>${esc(w.vpn)}</b>, so torrents only run through your VPN</span></label>` : "";
+  h += `<div class="wzgrid">` +
+    card("install", "⬇ INSTALL IT FOR ME", w.exe ? `Already installed: qBittorrent ${esc(w.version || "")}.`
+      : w.winget ? `Downloads the latest qBittorrent with Windows' own installer (winget), installs it and sets it up. Windows asks for permission once.`
+        : `Opens qBittorrent's download page. As soon as it's installed, SwarmScope sets it up by itself.`,
+      `<button class="btn yel" data-wz="install"${w.exe ? " disabled" : ""}>INSTALL</button>`) +
+    card("configure", "⚙ SET IT UP FOR ME", `Turns on qBittorrent's Web UI for this PC only, with a strong random password SwarmScope keeps encrypted. qBittorrent restarts once. Your torrents stay as they are, and its settings are backed up first.${wu.login ? ` <span class="l-y">This replaces the Web UI password, so update any phone app that uses it.</span>` : ""}${vpn}`,
+      `<button class="btn yel" data-wz="configure"${w.exe ? "" : " disabled"}>SET IT UP</button>`) +
+    card("browse", "📂 BROWSE…", `qBittorrent in a different folder, or a portable copy? Pick its <b>qbittorrent.exe</b> and SwarmScope uses that one.${w.picked && w.exe ? `<div class="l-d" style="margin-top:6px">Picked: ${esc(w.exe)}</div>` : ""}`,
+      `<button class="btn" data-wz="browse">BROWSE…</button>`) +
+    card("connect", "🔌 IT'S ALREADY SET UP", wu.enabled && wu.bypass ? `qBittorrent lets this PC in without a password, so SwarmScope can connect straight away.` : `Already use qBittorrent's Web UI? Enter its address and login.`,
+      wu.enabled && wu.bypass ? `<button class="btn" data-wz="detected">CONNECT</button>` : `<button class="btn" data-wz="manual">${wzMan ? "HIDE LOGIN" : "ENTER LOGIN"}</button>`) + `</div>`;
+  if (wzMan) h += `<div class="wzman">${setupForm(w.url && !/:8080$/.test(w.url) ? w.url : "http://127.0.0.1:" + (wu.port || 8080))}</div>`;
+  return h;
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-wz]"); if (!b || b.disabled) return;
+  const a = b.dataset.wz;
+  if (a === "manual") { wzMan = !wzMan; return wzDraw(true); }
+  if (a === "cancel") { await ppost({ action: "qb_cancel" }); return wzPoll(); }
+  if (a === "browse") {
+    b.disabled = true; b.textContent = "PICK THE FILE…";
+    const r = await ppost({ action: "qb_browse" });
+    if (r.error) pnote("SETUP", r.error); else if (r.ok) pnote("SETUP", `Using qBittorrent ${r.version} from ${r.exe}`);
+    return wzPoll().then(() => wzDraw(true));
+  }
+  if (a === "detected") { const r = await ppost({ action: "qb_detected" }); pnote("SETUP", r.ok ? `Connected to qBittorrent ${r.version}.` : r.error); return wzPoll(); }
+  if (a === "install" || a === "configure" || a === "start") {
+    const v = b.closest(".wiz").querySelector(".wzvpn");
+    b.disabled = true;
+    const r = await ppost({ action: "qb_" + a, vpn: v ? v.checked : false });
+    if (r.error) pnote("SETUP", r.error);
+    if (!r.error) wzRun = true;
+    return wzPoll();
+  }
+});
+document.addEventListener("toggle", (e) => { if (e.target.classList && e.target.classList.contains("wzdet") && e.target.open) wzPoll(); }, true);
 function plusErr(s) {
   const box = $("err").querySelector("div");
   const want = !s.ok && !s.demo && /reach|login|rejected|refused|asked for a login/i.test(s.error || "");
-  const has = box.querySelector(".setup");
-  if (want && !has) box.insertAdjacentHTML("beforeend", `<div class="setupwrap"><b style="color:var(--g);margin-top:12px">SET UP THE CONNECTION</b>
-    <div style="font-size:12px;line-height:1.6">1. In qBittorrent: Tools → Options → Web UI → tick <i>Web User Interface (Remote control)</i>.<br>2. Note the port (8080 by default) and the username.<br>3. Optional: tick <i>Bypass authentication for clients on localhost</i> and you won't need a password here.</div>${setupForm(s.qb_url || "http://127.0.0.1:8080")}</div>`);
-  if (want && !s.qb_url && !plusErr.asked) { plusErr.asked = 1; pget("settings").then((d) => { const u = d && d.qb && d.qb.url, i = $("suU"); if (u && i && document.activeElement !== i) i.value = u; }); }
-  if (!want && has) box.querySelector(".setupwrap").remove();
+  const has = box.querySelector(".wiz");
+  if (want && !has) { box.classList.add("wide"); box.insertAdjacentHTML("beforeend", `<div class="wzhead">SET UP QBITTORRENT</div><div class="wiz"></div>`); setTimeout(wzPoll, 50); }
+  if (!want && has) { box.classList.remove("wide"); box.querySelector(".wzhead").remove(); has.remove(); }
 }
 
 // the main script chose the starting view before this file loaded: start its feed now

@@ -31,6 +31,7 @@ import math
 import os
 import random
 import re
+import secrets
 import socket
 import struct
 import subprocess
@@ -44,7 +45,7 @@ import urllib.request
 import webbrowser
 from datetime import datetime, timezone
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 FROZEN = bool(getattr(sys, "frozen", False))  # running as SwarmScope.exe (PyInstaller)
 WEB = os.path.join(getattr(sys, "_MEIPASS", HERE), "web")
@@ -257,9 +258,12 @@ class QBittorrent:
         try:
             body = self._req("/api/v2/auth/login", data)
         except urllib.error.HTTPError as e:
-            raise QbError("qBittorrent refused the login (HTTP %d). Too many failed tries can ban the IP for a while."
-                          % e.code)
-        if not body.strip().lower().startswith(b"ok"):
+            if e.code == 401:
+                raise QbError("qBittorrent rejected the username or password.")
+            raise QbError("qBittorrent refused the login (HTTP %d). After too many wrong passwords it blocks this PC "
+                          "for a while: wait an hour, or restart qBittorrent." % e.code)
+        reply = body.strip().lower()
+        if reply and not reply.startswith(b"ok"):  # "Ok." before 5.2, an empty 204 reply from 5.2 on, "Fails." if wrong
             raise QbError("qBittorrent rejected the username or password.")
 
     def call(self, name, params=None, raw=False):
@@ -1833,6 +1837,7 @@ class Engine:
         self.bans = collections.deque(maxlen=300)
         self.ip_hist = collections.deque(maxlen=60)
         self.plus = Plus(self)
+        self.qbsetup = QbSetup(self)
         self.emit("sys", msg="SwarmScope %s online · %s" % (VERSION, "demo swarm" if self.demo else "qBittorrent " + args.qb))
         if args.no_geo:
             self.emit("sys", msg="geo lookups off (--no-geo): countries come from qBittorrent, no city/ISP")
@@ -1860,6 +1865,18 @@ class Engine:
             save_json(self.args.cfg_path, self.cfg)
         except OSError:
             pass
+
+    def use_qb(self, url, user, pw):
+        """Switch to (or reconnect to) a qBittorrent Web UI and remember it, password encrypted."""
+        qb = QBittorrent(url, user or None, pw or None)
+        with self.lock:
+            self.src = qb
+            self.md_rid, self.md_primed, self.tabs, self.conns = 0, False, {}, {}
+            self.qb_version = ""
+            self.timers["prefs"] = 0
+        self.args.qb = url
+        self.cfg["qb"] = {"url": url, "user": user or "", "pw_s": seal(pw) if pw else ""}
+        self.save_cfg()
 
     def torrent_name(self, h):
         return (self.torrents.get(h) or {}).get("name", "?")
@@ -4057,6 +4074,8 @@ class Plus:
                     "qb": {"url": getattr(e.src, "url", None), "user": getattr(e.src, "user", None),
                            "saved": bool((e.cfg.get("qb") or {}).get("url"))}, "demo": self.demo,
                     "boot_guard": self.cfg["boot_guard"]}
+        if part == "qbsetup":
+            return e.qbsetup.status()
         return {"error": "unknown part"}
 
     def post(self, d):
@@ -4186,6 +4205,14 @@ class Plus:
                     [{"to": "-", "ok": False, "err": "no alert service set up"}]}
         if a == "setup":
             return self.setup(d)
+        if a in ("qb_install", "qb_configure", "qb_start"):
+            return e.qbsetup.start(a[3:], {"vpn": bool(d.get("vpn", True))})
+        if a == "qb_cancel":
+            return e.qbsetup.cancel()
+        if a == "qb_browse":
+            return e.qbsetup.browse()
+        if a == "qb_detected":
+            return e.qbsetup.connect_detected()
         return {"error": "unknown action"}
 
     def setup(self, d):
@@ -4202,16 +4229,589 @@ class Plus:
             ver = qb.call("app/version", raw=True)
         except QbError as x:
             return {"error": str(x)}
-        with e.lock:
-            e.src = qb
-            e.md_rid, e.md_primed, e.tabs, e.conns = 0, False, {}, {}
-            e.qb_version = ""
-            e.timers["prefs"] = 0
-        e.args.qb = url
-        e.cfg["qb"] = {"url": url, "user": user, "pw_s": seal(pw) if pw else ""}
-        e.save_cfg()
+        e.use_qb(url, user, pw)
         self.note("connected to qBittorrent %s at %s" % (ver, url))
         return {"ok": True, "version": ver, "saved_password": bool(pw and sys.platform == "win32")}
+
+
+# --------------------------------------------------------------------------- qBittorrent setup wizard
+# Finds qBittorrent (installed, portable, running or picked by hand), installs it with winget if it's missing, and
+# turns on its Web UI for this PC only with a random password that SwarmScope keeps encrypted.
+
+QB_WINGET_ID = "qBittorrent.qBittorrent"
+QB_DOWNLOAD_URL = "https://www.qbittorrent.org/download"
+NO_WINDOW = 0x08000000
+
+
+def _ps_json(cmd, timeout=20):
+    """Run a PowerShell command that prints JSON and return what it printed, parsed (None on any failure)."""
+    if sys.platform != "win32":
+        return None
+    try:
+        r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                            "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + cmd],
+                           capture_output=True, timeout=timeout, creationflags=NO_WINDOW)
+        txt = r.stdout.decode("utf-8", "replace").strip()
+        return json.loads(txt) if txt else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def norm_path(p):
+    return os.path.normcase(os.path.abspath(p)) if p else ""
+
+
+def qb_processes():
+    """[{pid, exe, cmd}] for every running qbittorrent.exe."""
+    v = _ps_json("@(Get-CimInstance Win32_Process -Filter \"Name='qbittorrent.exe'\" | "
+                 "Select-Object ProcessId,ExecutablePath,CommandLine) | ConvertTo-Json -Compress")
+    if isinstance(v, dict):
+        v = [v]
+    return [{"pid": int(p.get("ProcessId") or 0), "exe": p.get("ExecutablePath") or "", "cmd": p.get("CommandLine") or ""}
+            for p in (v or []) if isinstance(p, dict)]
+
+
+def qb_cmd_opts(cmd):
+    """The --profile and --configuration options a qBittorrent command line was started with."""
+    out = {}
+    for opt in ("profile", "configuration"):
+        m = re.search(r'--%s(?:=|\s+)(?:"([^"]*)"|(\S+))' % opt, cmd or "")
+        if m:
+            out[opt] = m.group(1) if m.group(1) is not None else m.group(2)
+    return out
+
+
+def exe_version(path):
+    """File version of an exe, like '5.2.2' ('' if unknown)."""
+    if sys.platform != "win32" or not path:
+        return ""
+    try:
+        v = ctypes.windll.version
+        n = v.GetFileVersionInfoSizeW(path, None)
+        if not n:
+            return ""
+        buf = ctypes.create_string_buffer(n)
+        if not v.GetFileVersionInfoW(path, 0, n, buf):
+            return ""
+        p, ln = ctypes.c_void_p(), ctypes.c_uint()
+        if not v.VerQueryValueW(buf, "\\", ctypes.byref(p), ctypes.byref(ln)) or not p.value:
+            return ""
+        ffi = ctypes.cast(p, ctypes.POINTER(ctypes.c_uint32 * 4)).contents
+        ms, ls = ffi[2], ffi[3]
+        parts = [ms >> 16, ms & 0xFFFF, ls >> 16, ls & 0xFFFF]
+        while len(parts) > 3 and parts[-1] == 0:
+            parts.pop()
+        return ".".join(map(str, parts))
+    except Exception:
+        return ""
+
+
+def is_qb_exe(path):
+    """True for qBittorrent's own program (by name, or by the product name inside the exe)."""
+    if not path or not os.path.isfile(path) or not path.lower().endswith(".exe"):
+        return False
+    if os.path.basename(path).lower() == "qbittorrent.exe":
+        return True
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(max(0, os.path.getsize(path) - 4 * 1024 * 1024))  # the version resource sits near the end
+            return "qBittorrent".encode("utf-16-le") in fh.read()
+    except OSError:
+        return False
+
+
+def qb_installed_exe():
+    """qbittorrent.exe from the installer's registry keys or the usual folders ('' if none)."""
+    if sys.platform != "win32":
+        return ""
+    cands = []
+    try:
+        import winreg
+        for hive, key, val in ((winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\qBittorrent", "InstallLocation"),
+                               (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\qBittorrent", "InstallLocation"),
+                               (winreg.HKEY_CURRENT_USER, r"SOFTWARE\qBittorrent", "InstallLocation")):
+            try:
+                with winreg.OpenKey(hive, key) as k:
+                    cands.append(os.path.join(winreg.QueryValueEx(k, val)[0], "qbittorrent.exe"))
+            except OSError:
+                pass
+        for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            for base in (r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\qBittorrent",
+                         r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\qBittorrent"):
+                try:
+                    with winreg.OpenKey(hive, base) as k:
+                        icon = str(winreg.QueryValueEx(k, "DisplayIcon")[0])
+                        cands.append(icon.split(",")[0].strip().strip('"'))
+                except OSError:
+                    pass
+    except ImportError:
+        pass
+    for env in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"):
+        if os.environ.get(env):
+            cands.append(os.path.join(os.environ[env], "qBittorrent", "qbittorrent.exe"))
+    if os.environ.get("LOCALAPPDATA"):
+        cands.append(os.path.join(os.environ["LOCALAPPDATA"], "Programs", "qBittorrent", "qbittorrent.exe"))
+    return next((c for c in cands if c and os.path.isfile(c)), "")
+
+
+def ini_get(text, section, key):
+    sec = None
+    for line in (text or "").splitlines():
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            sec = s[1:-1]
+        elif sec == section and s.startswith(key + "="):
+            v = s[len(key) + 1:]
+            return v[1:-1] if len(v) > 1 and v[0] == v[-1] == '"' else v
+    return None
+
+
+def ini_set(text, section, values):
+    """Set key=value lines in one [section] of a qBittorrent.ini and leave every other line exactly as it was."""
+    lines = (text or "").splitlines()
+    start = next((i for i, l in enumerate(lines) if l.strip() == "[%s]" % section), None)
+    if start is None:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines += ([""] if lines else []) + ["[%s]" % section] + ["%s=%s" % kv for kv in values.items()]
+        return "\r\n".join(lines) + "\r\n"
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].strip().startswith("[")), len(lines))
+    todo = dict(values)
+    for i in range(start + 1, end):
+        k = lines[i].split("=", 1)[0].strip()
+        if k in todo:
+            lines[i] = "%s=%s" % (k, todo.pop(k))
+    last = end
+    while last - 1 > start and not lines[last - 1].strip():
+        last -= 1
+    lines[last:last] = ["%s=%s" % kv for kv in todo.items()]
+    return "\r\n".join(lines) + "\r\n"
+
+
+def qb_password_hash(pw):
+    """qBittorrent's own Web UI password format: PBKDF2-HMAC-SHA512, 100 000 rounds, 16-byte salt."""
+    salt = os.urandom(16)
+    key = hashlib.pbkdf2_hmac("sha512", pw.encode("utf-8"), salt, 100000, 64)
+    return '"@ByteArray(%s:%s)"' % (base64.b64encode(salt).decode(), base64.b64encode(key).decode())
+
+
+def port_free(port):
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("127.0.0.1", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def pid_alive(pid):
+    if sys.platform != "win32":
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+    k = ctypes.windll.kernel32
+    h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return False
+    code = ctypes.c_ulong()
+    ok = k.GetExitCodeProcess(h, ctypes.byref(code))
+    k.CloseHandle(h)
+    return bool(ok) and code.value == 259  # STILL_ACTIVE
+
+
+def close_gracefully(pids):
+    """Ask programs to quit the way Windows installers do (Restart Manager): they save and exit normally."""
+    if sys.platform != "win32" or not pids:
+        return False
+    try:
+        import ctypes.wintypes as w
+
+        class FT(ctypes.Structure):
+            _fields_ = [("lo", w.DWORD), ("hi", w.DWORD)]
+
+        class RMP(ctypes.Structure):
+            _fields_ = [("pid", w.DWORD), ("start", FT)]
+
+        k, rm = ctypes.windll.kernel32, ctypes.WinDLL("rstrtmgr")
+        procs = []
+        for pid in pids:
+            h = k.OpenProcess(0x1000, False, pid)
+            if not h:
+                continue
+            c, x1, x2, x3 = FT(), FT(), FT(), FT()
+            k.GetProcessTimes(h, ctypes.byref(c), ctypes.byref(x1), ctypes.byref(x2), ctypes.byref(x3))
+            k.CloseHandle(h)
+            procs.append(RMP(pid, c))
+        if not procs:
+            return True
+        sess, key = w.DWORD(), ctypes.create_unicode_buffer(64)
+        if rm.RmStartSession(ctypes.byref(sess), 0, key):
+            return False
+        try:
+            arr = (RMP * len(procs))(*procs)
+            if rm.RmRegisterResources(sess, 0, None, len(procs), arr, 0, None):
+                return False
+            return rm.RmShutdown(sess, 0, None) == 0
+        finally:
+            rm.RmEndSession(sess)
+    except Exception:
+        return False
+
+
+def start_detached(cmd):
+    """Start a program that keeps running after SwarmScope quits (breaks away from any job SwarmScope is in)."""
+    base = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    for flags in (base | 0x01000000, base):  # + CREATE_BREAKAWAY_FROM_JOB, refused if the job doesn't allow it
+        try:
+            return subprocess.Popen(cmd, cwd=os.path.dirname(cmd[0]), close_fds=True, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+        except OSError as x:
+            err = x
+    raise QbError("Couldn't start qBittorrent: %s" % err)
+
+
+_browse_lock = threading.Lock()
+
+
+def pick_file(title, start_dir=None):
+    """Windows' own Open dialog, in front of the dashboard window. Returns the chosen path or None."""
+    if sys.platform != "win32":
+        return None
+    import ctypes.wintypes as w
+
+    class OFN(ctypes.Structure):
+        _fields_ = [("lStructSize", w.DWORD), ("hwndOwner", w.HWND), ("hInstance", w.HINSTANCE),
+                    ("lpstrFilter", ctypes.c_void_p), ("lpstrCustomFilter", ctypes.c_void_p), ("nMaxCustFilter", w.DWORD),
+                    ("nFilterIndex", w.DWORD), ("lpstrFile", ctypes.c_void_p), ("nMaxFile", w.DWORD),
+                    ("lpstrFileTitle", ctypes.c_void_p), ("nMaxFileTitle", w.DWORD), ("lpstrInitialDir", w.LPCWSTR),
+                    ("lpstrTitle", w.LPCWSTR), ("Flags", w.DWORD), ("nFileOffset", w.WORD), ("nFileExtension", w.WORD),
+                    ("lpstrDefExt", w.LPCWSTR), ("lCustData", w.LPARAM), ("lpfnHook", ctypes.c_void_p),
+                    ("lpTemplateName", w.LPCWSTR), ("pvReserved", ctypes.c_void_p), ("dwReserved", w.DWORD),
+                    ("FlagsEx", w.DWORD)]
+
+    flt = ctypes.create_unicode_buffer("qBittorrent (qbittorrent.exe)\0qbittorrent.exe\0Programs (*.exe)\0*.exe\0\0")
+    buf = ctypes.create_unicode_buffer(1024)
+    o = OFN()
+    o.lStructSize = ctypes.sizeof(OFN)
+    o.hwndOwner = ctypes.windll.user32.GetForegroundWindow()  # the dashboard window the click came from
+    o.lpstrFilter = ctypes.cast(flt, ctypes.c_void_p)
+    o.lpstrFile = ctypes.cast(buf, ctypes.c_void_p)
+    o.nMaxFile = 1024
+    o.lpstrTitle = title
+    o.lpstrInitialDir = start_dir if start_dir and os.path.isdir(start_dir) else None
+    # explorer style, file and path must exist, no read-only box, don't change our folder, don't add to Recent
+    o.Flags = 0x80000 | 0x1000 | 0x800 | 0x4 | 0x8 | 0x2000000
+    ole = ctypes.windll.ole32
+    ole.CoInitializeEx(None, 2)
+    try:
+        return buf.value if ctypes.windll.comdlg32.GetOpenFileNameW(ctypes.byref(o)) else None
+    finally:
+        ole.CoUninitialize()
+
+
+class QbSetup:
+    """The 'NO SIGNAL' wizard: install, set up, browse for or connect to qBittorrent."""
+
+    def __init__(self, eng):
+        self.e = eng
+        self.lock = threading.Lock()
+        self.job = None
+        self.cancelled = False
+        self._procs = (0.0, [])
+
+    # -- what's on this PC
+    def procs(self, fresh=False):
+        t, ps = self._procs
+        if fresh or now() - t > 3:
+            ps = qb_processes()
+            self._procs = (now(), ps)
+        return ps
+
+    def target(self, fresh=False):
+        """Which qBittorrent we set up: its exe, profile folder, settings file and running processes."""
+        cfg = self.e.cfg
+        exe = cfg.get("qb_exe") if cfg.get("qb_exe") and os.path.isfile(cfg["qb_exe"]) else ""
+        profile, conf = cfg.get("qb_profile") or "", cfg.get("qb_configuration") or ""
+        procs = self.procs(fresh)
+        if not exe:
+            plain = [p for p in procs if p["exe"] and not qb_cmd_opts(p["cmd"]).get("profile")]
+            exe = (plain or [p for p in procs if p["exe"]] or [{"exe": ""}])[0]["exe"] or qb_installed_exe()
+        if exe and not profile:
+            mine = [p for p in procs if norm_path(p["exe"]) == norm_path(exe)]
+            opts = [qb_cmd_opts(p["cmd"]) for p in mine]
+            if mine and all(o.get("profile") for o in opts) and len({o["profile"] for o in opts}) == 1:
+                profile, conf = opts[0]["profile"], opts[0].get("configuration", conf)
+        portable = bool(exe and not profile and os.path.isdir(os.path.join(os.path.dirname(exe), "profile")))
+        root = profile or (os.path.join(os.path.dirname(exe), "profile") if portable else "")
+        name = "qBittorrent%s.ini" % ("_" + conf if conf else "")
+        if root:
+            ini = os.path.join(root, "qBittorrent", "config", name)
+        else:
+            ini = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "qBittorrent", name)
+
+        def same_instance(p):
+            if norm_path(p["exe"]) != norm_path(exe):
+                return False
+            o = qb_cmd_opts(p["cmd"])
+            return norm_path(o.get("profile")) == norm_path(profile) and (o.get("configuration") or "") == conf
+        running = [p["pid"] for p in procs if exe and same_instance(p)]
+        args = (["--profile=%s" % profile] if profile else []) + (["--configuration=%s" % conf] if conf else [])
+        return {"exe": exe, "profile": profile, "portable": portable, "ini": ini, "running": running, "args": args}
+
+    def status(self):
+        e = self.e
+        st = {"demo": e.demo, "connected": not e.demo and e.error is None and e.ticks > 0, "qb_error": e.error,
+              "url": getattr(e.src, "url", ""), "win": sys.platform == "win32", "job": self.job_view()}
+        if e.demo or sys.platform != "win32":
+            return st
+        t = self.target()
+        text = load_text(t["ini"]) if t["exe"] else ""
+        port = ini_get(text, "Preferences", "WebUI\\Port")
+        st.update({"exe": t["exe"], "version": exe_version(t["exe"]), "portable": t["portable"], "profile": t["profile"],
+                   "ini": t["ini"], "ini_found": bool(text), "running": bool(t["running"]),
+                   "webui": {"enabled": ini_get(text, "Preferences", "WebUI\\Enabled") == "true",
+                             "port": int(port) if (port or "").isdigit() else 8080,
+                             "bypass": ini_get(text, "Preferences", "WebUI\\LocalHostAuth") == "false",
+                             "login": bool(ini_get(text, "Preferences", "WebUI\\Password_PBKDF2"))},
+                   "bound": ini_get(text, "BitTorrent", "Session\\InterfaceName") or "",
+                   "vpn": next((a["name"] for a in list_adapters() if a["up"] and is_vpn_adapter(a)), ""),
+                   "winget": bool(self.winget()), "picked": bool(e.cfg.get("qb_exe"))})
+        return st
+
+    def winget(self):
+        w = os.environ.get("SWARMSCOPE_WINGET")  # tests point this at a stand-in
+        if w:
+            return w
+        import shutil
+        return shutil.which("winget") or next((p for p in [os.path.join(os.environ.get("LOCALAPPDATA", ""),
+                                               "Microsoft", "WindowsApps", "winget.exe")] if os.path.isfile(p)), "")
+
+    # -- jobs (run in the background; the wizard polls status())
+    def job_view(self):
+        j = self.job
+        return dict(j, log=list(j["log"])) if j else None
+
+    def start(self, kind, opts):
+        if self.e.demo:
+            return {"error": "the demo doesn't use qBittorrent"}
+        if sys.platform != "win32":
+            return {"error": "automatic setup is Windows-only for now"}
+        with self.lock:
+            if self.job and self.job["state"] == "running":
+                return {"error": "setup is already running"}
+            self.cancelled = False
+            self.job = {"kind": kind, "state": "running", "msg": "starting…", "log": [], "hint": "", "t0": now()}
+        threading.Thread(target=self._run, args=(kind, opts), daemon=True, name="qbsetup").start()
+        return {"ok": True}
+
+    def cancel(self):
+        self.cancelled = True
+        return {"ok": True}
+
+    def _say(self, msg, hint=None):
+        j = self.job
+        j["msg"] = msg
+        if hint is not None:
+            j["hint"] = hint
+        j["log"].append([round(now(), 1), msg])
+        self.e.emit("sys", msg="setup: " + msg)
+
+    def _wait(self, cond, secs, every=1.0):
+        end = now() + secs
+        while now() < end:
+            if self.cancelled:
+                raise QbError("Setup cancelled.")
+            if cond():
+                return True
+            time.sleep(every)
+        return cond()
+
+    def _run(self, kind, opts):
+        j = self.job
+        try:
+            if kind == "start":
+                self._start()
+            else:
+                if kind == "install":
+                    self._install()
+                self._configure(bool(opts.get("vpn", True)))
+            j["state"] = "done"
+        except QbError as x:
+            j["state"], j["msg"] = "error", str(x)
+            j["log"].append([round(now(), 1), str(x)])
+        except Exception as x:
+            traceback.print_exc()
+            j["state"], j["msg"] = "error", "Setup failed: %s" % x
+        j["hint"] = ""
+        self._procs = (0.0, [])
+
+    def _install(self):
+        if self.target(True)["exe"]:
+            self._say("qBittorrent is already installed.")
+            return
+        wg = self.winget()
+        if not wg:
+            webbrowser.open(QB_DOWNLOAD_URL)
+            self._say("Install qBittorrent from the page that just opened.",
+                      "SwarmScope carries on by itself as soon as qBittorrent is installed.")
+            if not self._wait(lambda: self.target(True)["exe"], 1800, 3):
+                raise QbError("qBittorrent wasn't installed within 30 minutes.")
+            return
+        self._say("Downloading and installing the latest qBittorrent…",
+                  "Windows will ask for permission to install it. Click Yes.")
+        cmd = [wg, "install", "--id", QB_WINGET_ID, "--exact", "--source", "winget", "--silent",
+               "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"]
+        try:
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                 creationflags=NO_WINDOW)
+        except OSError as x:
+            raise QbError("Couldn't start the Windows installer (winget): %s" % x)
+        out = []
+        threading.Thread(target=lambda: out.extend(p.stdout), daemon=True).start()
+        if not self._wait(lambda: p.poll() is not None, 1200, 1):
+            p.kill()
+            raise QbError("The install took more than 20 minutes and was stopped.")
+        if not self.target(True)["exe"]:
+            lines = [l for l in (b"".join(out).decode("utf-8", "replace").replace("\r", "\n")).split("\n")
+                     if l.strip() and not set(l.strip()) <= set("-\\|/ █▒")]
+            raise QbError("The install didn't finish (winget code %s): %s" % (p.returncode, (lines or ["no details"])[-1].strip()))
+        self._say("qBittorrent is installed.")
+
+    def _start(self):
+        """qBittorrent is set up but not running: start it and let SwarmScope reconnect with what it saved."""
+        t = self.target(True)
+        if not t["exe"]:
+            raise QbError("qBittorrent isn't installed. Use Install, or Browse to show SwarmScope where it is.")
+        if not t["running"]:
+            legal = ini_get(load_text(t["ini"]), "LegalNotice", "Accepted") == "true"
+            self._say("Starting qBittorrent…", "" if legal else
+                      "qBittorrent shows its legal notice the first time it starts. Read it and click I Agree.")
+            start_detached([t["exe"]] + t["args"])
+        self._say("Waiting for qBittorrent's Web UI…")
+        if self._wait(lambda: self.e.error is None, 120, 1):
+            self._say("Done: qBittorrent is running and connected.", "")
+            return
+        raise QbError("qBittorrent is running, but SwarmScope still can't sign in to it. Use Set it up for me.")
+
+    def _configure(self, want_vpn):
+        t = self.target(True)
+        if not t["exe"]:
+            raise QbError("qBittorrent isn't installed. Use Install, or Browse to show SwarmScope where it is.")
+        ver = exe_version(t["exe"])
+        if t["running"]:
+            self._say("Closing qBittorrent so its settings can be changed…")
+            close_gracefully(t["running"])
+            if not self._wait(lambda: not any(pid_alive(p) for p in t["running"]), 15, 0.5):
+                self._say("Waiting for qBittorrent to quit…",
+                          "qBittorrent didn't close by itself. Right-click its tray icon and choose Exit "
+                          "(or File → Exit in its window). SwarmScope carries on as soon as it's closed.")
+                if not self._wait(lambda: not any(pid_alive(p) for p in t["running"]), 600, 1):
+                    raise QbError("qBittorrent is still running. Quit it, then try again.")
+            time.sleep(1.0)
+        ini = t["ini"]
+        text = load_text(ini)
+        os.makedirs(os.path.dirname(ini), exist_ok=True)
+        if text:
+            bak = "%s.before-swarmscope-%s.bak" % (ini, time.strftime("%Y%m%d-%H%M%S"))
+            with open(bak, "w", encoding="utf-8", newline="") as fh:
+                fh.write(text)
+            self._say("Backed up qBittorrent's settings to %s" % os.path.basename(bak))
+        old = ini_get(text, "Preferences", "WebUI\\Port")
+        ports = ([int(old)] if (old or "").isdigit() else []) + [8080] + list(range(8081, 8100))
+        port = next((p for p in ports if p != self.e.args.port and port_free(p)), None)
+        if not port:
+            raise QbError("Every port from 8080 to 8099 is taken, so qBittorrent's Web UI has nowhere to listen.")
+        user = ini_get(text, "Preferences", "WebUI\\Username") or "swarmscope"
+        pw = secrets.token_urlsafe(24)
+        text = ini_set(text, "Preferences", {
+            "WebUI\\Enabled": "true", "WebUI\\Address": "127.0.0.1", "WebUI\\Port": str(port),
+            "WebUI\\LocalHostAuth": "true", "WebUI\\Username": user, "WebUI\\Password_PBKDF2": qb_password_hash(pw)})
+        tmp = ini + ".swarmscope-tmp"
+        with open(tmp, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+        os.replace(tmp, ini)
+        self._say("Turned on qBittorrent's Web UI on 127.0.0.1:%d, with a new random password." % port)
+        legal = ini_get(text, "LegalNotice", "Accepted") == "true"
+        self._say("Starting qBittorrent…", "" if legal else
+                  "qBittorrent shows its legal notice the first time it starts. Read it and click I Agree.")
+        start_detached([t["exe"]] + t["args"])
+        url = "http://127.0.0.1:%d" % port
+        qb = QBittorrent(url, user, pw)
+
+        def up():
+            try:
+                qb.call("app/version", raw=True)
+                return True
+            except QbError:
+                return False
+        if not self._wait(up, 300, 1.5):
+            raise QbError("qBittorrent started, but its Web UI didn't answer on %s within 5 minutes." % url)
+        ver = qb.call("app/version", raw=True).strip() or ver
+        bound = ""
+        if want_vpn:
+            bound = self._bind_vpn(qb)
+        if t["profile"]:
+            self.e.cfg["qb_profile"] = t["profile"]
+        self.e.use_qb(url, user, pw)
+        self._say("Done: connected to qBittorrent %s%s." % (ver, " · bound to %s" % bound if bound else ""), "")
+
+    def _bind_vpn(self, qb):
+        try:
+            prefs = qb.call("app/preferences")
+            if prefs.get("current_network_interface"):
+                return ""
+            ups = {a["name"]: a for a in list_adapters() if a["up"]}
+            ifs = qb.call("app/networkInterfaceList") or []
+            vpn = next((i for i in ifs if i.get("name") in ups and is_vpn_adapter(ups[i["name"]])), None)
+            if not vpn:
+                return ""
+            qb.post("app/setPreferences", {"json": json.dumps({"current_network_interface": vpn["value"],
+                                                                "current_interface_address": ""})})
+            self._say("Bound qBittorrent to your VPN adapter (%s): torrents only run through the VPN." % vpn["name"])
+            return vpn["name"]
+        except QbError as x:
+            self._say("Couldn't bind qBittorrent to the VPN (%s). You can do it in Security." % x)
+            return ""
+
+    # -- Browse…
+    def browse(self):
+        if self.e.demo:
+            return {"error": "the demo doesn't use qBittorrent"}
+        if sys.platform != "win32":
+            return {"error": "Browse needs SwarmScope running on Windows"}
+        if not _browse_lock.acquire(blocking=False):
+            return {"error": "the Browse window is already open"}
+        try:
+            cur = self.target()["exe"]
+            path = pick_file("Find qbittorrent.exe", os.path.dirname(cur) if cur else os.environ.get("ProgramFiles"))
+        finally:
+            _browse_lock.release()
+        if not path:
+            return {"cancelled": True}
+        return self.use_exe(path)
+
+    def use_exe(self, path):
+        if not is_qb_exe(path):
+            return {"error": "That isn't qBittorrent. Pick qbittorrent.exe."}
+        self.e.cfg["qb_exe"] = path
+        self.e.cfg.pop("qb_profile", None)
+        self.e.save_cfg()
+        self._procs = (0.0, [])
+        self.e.emit("sys", msg="setup: using qBittorrent at %s" % path)
+        return {"ok": True, "exe": path, "version": exe_version(path)}
+
+    def connect_detected(self):
+        """qBittorrent's Web UI is on with 'bypass for localhost': connect without a password."""
+        t = self.target()
+        text = load_text(t["ini"]) if t["exe"] else ""
+        if ini_get(text, "Preferences", "WebUI\\Enabled") != "true":
+            return {"error": "qBittorrent's Web UI is off. Use Set it up for me."}
+        port = ini_get(text, "Preferences", "WebUI\\Port") or "8080"
+        return self.e.plus.setup({"url": "http://127.0.0.1:%s" % port, "user": "", "password": ""})
 
 
 # --------------------------------------------------------------------------- web server
@@ -4473,6 +5073,7 @@ def main():
     ap.add_argument("--qb", default=os.environ.get("QBIT_URL", "http://127.0.0.1:8080"), help="qBittorrent Web UI URL")
     ap.add_argument("--user", default=os.environ.get("QBIT_USER"), help="Web UI username")
     ap.add_argument("--password", default=os.environ.get("QBIT_PASSWORD"), help="Web UI password")
+    ap.add_argument("--qb-profile", help="qBittorrent's profile folder, if you start qBittorrent with --profile")
     ap.add_argument("--port", type=int, default=8765, help="port for the dashboard (default 8765)")
     ap.add_argument("--home", help='your location for distances, e.g. "52.37,4.90,Amsterdam NL" (remembered)')
     ap.add_argument("--no-geo", action="store_true", help="don't send peer IPs to ip-api.com (no city/ISP data)")
@@ -4504,6 +5105,9 @@ def main():
         args.cfg = load_json(args.cfg_path, {})
         if home:
             args.cfg["home"] = home
+        if args.qb_profile:
+            args.cfg["qb_profile"] = os.path.abspath(args.qb_profile)
+        if home or args.qb_profile:
             save_json(args.cfg_path, args.cfg)
         home = home or args.cfg.get("home")
         qc = args.cfg.get("qb") or {}
