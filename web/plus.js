@@ -435,7 +435,7 @@ function ssSound(e, force) {
 }
 
 // ------------------------------------------------------------------ qBittorrent setup wizard (NO SIGNAL screen and Settings)
-let WZ = null, wzT = 0, wzMan = false, wzRun = false;
+let WZ = null, wzT = 0, wzMan = false, wzRun = false, wzRepl = false;
 async function wzPoll() {
   clearTimeout(wzT);
   if (![...document.querySelectorAll(".wiz")].some((b) => b.offsetParent)) return;
@@ -449,7 +449,7 @@ async function wzPoll() {
 }
 function wzDraw(force) {
   if (!WZ) return;
-  const w = WZ, key = JSON.stringify([w.exe, w.version, w.running, w.webui, w.vpn, w.bound, w.picked, w.winget, wzMan,
+  const w = WZ, key = JSON.stringify([w.exe, w.version, w.running, w.webui, w.vpn, w.bound, w.picked, w.winget, wzMan, wzRepl,
     w.job && [w.job.state, w.job.msg, w.job.hint, w.job.log.length]]);
   document.querySelectorAll(".wiz").forEach((b) => {
     if (!force && b.dataset.k === key) return;
@@ -470,7 +470,14 @@ function wzHTML(w) {
   }
   if (j && j.state) h += `<div class="wzres ${j.state === "done" ? "ok" : "bad"}">${j.state === "done" ? "✔" : "✖"} ${esc(j.msg)}</div>`;
   const startIt = w.exe && !w.running && !w.connected;
-  const rec = w.connected || (startIt && wu.enabled) ? "" : !w.exe ? "install" : wu.enabled && wu.bypass ? "connect" : "configure";
+  const rec = w.connected || (startIt && wu.enabled && wu.bypass) ? "" : !w.exe ? "install" : wu.enabled && wu.bypass ? "connect" : "configure";
+  // What Set it up will do, so the card says it before anyone clicks
+  const askPw = wu.login && !wu.bypass, kept = wu.enabled && wu.login && (wu.bypass || !wzRepl);
+  const cfgText = !wu.enabled
+    ? `Turns on qBittorrent's Web UI for this PC only. qBittorrent restarts once; your torrents stay as they are, and its settings are backed up first.${!wu.login ? " SwarmScope makes a strong random password and keeps it encrypted." : wu.bypass ? " Your existing Web UI login stays as it is." : ""}`
+    : kept ? `qBittorrent's Web UI is already on (${esc(wu.url)}). SwarmScope uses it as it is: <b>no restart, and your login and password don't change.</b>`
+      : `Replaces the Web UI password with a strong random one that SwarmScope keeps encrypted. qBittorrent restarts once and its settings are backed up first. <span class="l-y">Any phone app that uses the Web UI will need the new password.</span>`;
+  const pwBox = !askPw ? "" : `<div class="wzpw">${!(wu.enabled && wzRepl) ? `<input type="password" class="wzpwi" autocomplete="off" placeholder="${wu.enabled ? "qBittorrent Web UI password" : "current Web UI password (optional)"}"><div class="l-d">User <b>${esc(wu.user)}</b>. ${wu.enabled ? "Checked on this PC against qBittorrent's settings, then stored encrypted." : "Enter it to keep it. Leave it empty for a new random one."}</div>` : ""}${wu.enabled ? `<label class="wzchk"><input type="checkbox" class="wzrepl"${wzRepl ? " checked" : ""}><span>I don't know it: replace it with a new one</span></label>` : ""}</div>`;
   if (startIt) h += `<div class="wzstart"><span><b>qBittorrent isn't running.</b>${wu.enabled ? " Its Web UI is already on, so starting it is probably all it needs." : ""}</span><button class="btn yel" data-wz="start">START QBITTORRENT</button></div>`;
   const card = (k, title, body, btn) => `<div class="wzc${rec === k ? " rec" : ""}"><div class="wzt">${title}${rec === k ? `<span class="wzbadge">RECOMMENDED</span>` : ""}</div><div class="wzb">${body}</div>${btn}</div>`;
   const vpn = w.bound ? `<div class="l-g" style="margin-top:6px">✔ Already bound to ${esc(w.bound)}.</div>`
@@ -480,7 +487,7 @@ function wzHTML(w) {
       : w.winget ? `Downloads the latest qBittorrent with Windows' own installer (winget), installs it and sets it up. Windows asks for permission once.`
         : `Opens qBittorrent's download page. As soon as it's installed, SwarmScope sets it up by itself.`,
       `<button class="btn yel" data-wz="install"${w.exe ? " disabled" : ""}>INSTALL</button>`) +
-    card("configure", "⚙ SET IT UP FOR ME", `Turns on qBittorrent's Web UI for this PC only, with a strong random password SwarmScope keeps encrypted. qBittorrent restarts once. Your torrents stay as they are, and its settings are backed up first.${wu.login ? ` <span class="l-y">This replaces the Web UI password, so update any phone app that uses it.</span>` : ""}${vpn}`,
+    card("configure", "⚙ SET IT UP FOR ME", `${cfgText}${pwBox}${vpn}`,
       `<button class="btn yel" data-wz="configure"${w.exe ? "" : " disabled"}>SET IT UP</button>`) +
     card("browse", "📂 BROWSE…", `qBittorrent in a different folder, or a portable copy? Pick its <b>qbittorrent.exe</b> and SwarmScope uses that one.${w.picked && w.exe ? `<div class="l-d" style="margin-top:6px">Picked: ${esc(w.exe)}</div>` : ""}`,
       `<button class="btn" data-wz="browse">BROWSE…</button>`) +
@@ -493,6 +500,7 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-wz]"); if (!b || b.disabled) return;
   const a = b.dataset.wz;
   if (a === "manual") { wzMan = !wzMan; return wzDraw(true); }
+  if (a === "repl") return;
   if (a === "cancel") { await ppost({ action: "qb_cancel" }); return wzPoll(); }
   if (a === "browse") {
     b.disabled = true; b.textContent = "PICK THE FILE…";
@@ -502,14 +510,21 @@ document.addEventListener("click", async (e) => {
   }
   if (a === "detected") { const r = await ppost({ action: "qb_detected" }); pnote("SETUP", r.ok ? `Connected to qBittorrent ${r.version}.` : r.error); return wzPoll(); }
   if (a === "install" || a === "configure" || a === "start") {
-    const v = b.closest(".wiz").querySelector(".wzvpn");
+    const box = b.closest(".wiz"), v = box.querySelector(".wzvpn"), p = box.querySelector(".wzpwi");
+    const wu = (WZ && WZ.webui) || {};
+    if (a === "configure" && wu.enabled && wu.login && !wu.bypass && !wzRepl && !(p && p.value)) {
+      pnote("SETUP", "Enter qBittorrent's Web UI password, or tick \"I don't know it\"."); if (p) p.focus(); return;
+    }
     b.disabled = true;
-    const r = await ppost({ action: "qb_" + a, vpn: v ? v.checked : false });
+    const r = await ppost({ action: "qb_" + a, vpn: v ? v.checked : false, password: p ? p.value : "", replace: a === "configure" && wzRepl });
+    if (p) p.value = "";
     if (r.error) pnote("SETUP", r.error);
     if (!r.error) wzRun = true;
     return wzPoll();
   }
 });
+document.addEventListener("change", (e) => { if (e.target.classList && e.target.classList.contains("wzrepl")) { wzRepl = e.target.checked; wzDraw(true); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.classList && e.target.classList.contains("wzpwi")) { e.preventDefault(); const b = e.target.closest(".wiz").querySelector('[data-wz="configure"]'); if (b) b.click(); } });
 document.addEventListener("toggle", (e) => { if (e.target.classList && e.target.classList.contains("wzdet") && e.target.open) wzPoll(); }, true);
 function plusErr(s) {
   const box = $("err").querySelector("div");

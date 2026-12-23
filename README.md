@@ -151,7 +151,7 @@ On top of the scores:
 | Choice | What it does |
 |---|---|
 | **⬇ Install it for me** | Installs the latest qBittorrent with Windows' own installer (winget), then sets it up. Windows asks for permission once. Without winget, it opens qBittorrent's download page and carries on when the install is done. |
-| **⚙ Set it up for me** | Turns on qBittorrent's Web UI for this PC only (`127.0.0.1`), with a strong random password that SwarmScope keeps encrypted. It backs up qBittorrent's settings first, closes and restarts qBittorrent once, and can bind it to your VPN adapter. Your torrents aren't touched. |
+| **⚙ Set it up for me** | If the Web UI is already on, SwarmScope just uses it: no restart, and your login stays as it is (if it needs a password, type it once; it's checked on your PC and stored encrypted). If the Web UI is off, it turns it on for this PC only (`127.0.0.1`), keeps any login you already have or makes a strong random password, backs up qBittorrent's settings first and restarts qBittorrent once. Forgot your password? Tick **I don't know it** to replace it. It can also bind qBittorrent to your VPN adapter. Your torrents aren't touched. |
 | **📂 Browse…** | For qBittorrent in a folder of its own or a portable copy: pick its `qbittorrent.exe` and SwarmScope uses that one. |
 | **🔌 It's already set up** | Connect with the Web UI address and login you already use. |
 

@@ -31,6 +31,7 @@ import math
 import os
 import random
 import re
+import hmac
 import secrets
 import socket
 import struct
@@ -227,6 +228,12 @@ class QbError(Exception):
     pass
 
 
+REJECTED_MSG = ("qBittorrent rejected the username or password. SwarmScope stopped trying, so qBittorrent doesn't "
+                "lock this PC out: set it up again, or enter the right login.")
+BANNED_MSG = ("qBittorrent is blocking logins from this PC after too many wrong passwords. Restart qBittorrent to "
+              "lift the block, or wait up to an hour.")
+
+
 class QBittorrent:
     demo = False
 
@@ -234,10 +241,20 @@ class QBittorrent:
         self.url = url.rstrip("/")
         self.user, self.password = user, password
         self.jar = http.cookiejar.CookieJar()
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+        handlers = [urllib.request.HTTPCookieProcessor(self.jar)]
+        if urllib.parse.urlsplit(self.url).scheme == "https" and \
+                urllib.parse.urlsplit(self.url).hostname in ("127.0.0.1", "localhost", "::1"):
+            import ssl  # qBittorrent's HTTPS Web UI on this PC usually has a self-made certificate
+            ctx = ssl.create_default_context()
+            ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+            handlers.append(urllib.request.HTTPSHandler(context=ctx))
+        self.opener = urllib.request.build_opener(*handlers)
         self.calls = 0
         self.bytes = 0
         self.lat = collections.deque(maxlen=300)
+        # qBittorrent bans this PC for an hour after 5 wrong logins, which would also lock the user's browser out.
+        # So a rejected login is never sent again (new credentials make a new object), and a ban waits it out.
+        self.refused, self.banned_until = None, 0.0
 
     def _req(self, path, data=None):
         req = urllib.request.Request(self.url + path, data=data, headers={"Referer": self.url, "Origin": self.url})
@@ -254,17 +271,26 @@ class QBittorrent:
             raise QbError("qBittorrent asked for a login. Start SwarmScope with --user and --password "
                           "(or set QBIT_USER / QBIT_PASSWORD), or tick 'Bypass authentication for clients on "
                           "localhost' in qBittorrent's Web UI options.")
+        if self.refused:
+            raise QbError(self.refused)
+        if time.time() < self.banned_until:
+            raise QbError(BANNED_MSG)
         data = urllib.parse.urlencode({"username": self.user, "password": self.password or ""}).encode()
         try:
             body = self._req("/api/v2/auth/login", data)
         except urllib.error.HTTPError as e:
             if e.code == 401:
-                raise QbError("qBittorrent rejected the username or password.")
-            raise QbError("qBittorrent refused the login (HTTP %d). After too many wrong passwords it blocks this PC "
-                          "for a while: wait an hour, or restart qBittorrent." % e.code)
+                self.refused = REJECTED_MSG
+                raise QbError(REJECTED_MSG)
+            self.banned_until = time.time() + 300
+            raise QbError(BANNED_MSG)
         reply = body.strip().lower()
+        if b"banned" in reply:
+            self.banned_until = time.time() + 300
+            raise QbError(BANNED_MSG)
         if reply and not reply.startswith(b"ok"):  # "Ok." before 5.2, an empty 204 reply from 5.2 on, "Fails." if wrong
-            raise QbError("qBittorrent rejected the username or password.")
+            self.refused = REJECTED_MSG
+            raise QbError(REJECTED_MSG)
 
     def call(self, name, params=None, raw=False):
         path = "/api/v2/" + name + ("?" + urllib.parse.urlencode(params) if params else "")
@@ -4206,7 +4232,9 @@ class Plus:
         if a == "setup":
             return self.setup(d)
         if a in ("qb_install", "qb_configure", "qb_start"):
-            return e.qbsetup.start(a[3:], {"vpn": bool(d.get("vpn", True))})
+            pw = d.get("password")
+            return e.qbsetup.start(a[3:], {"vpn": bool(d.get("vpn", True)), "replace": bool(d.get("replace")),
+                                           "password": pw if isinstance(pw, str) else ""})
         if a == "qb_cancel":
             return e.qbsetup.cancel()
         if a == "qb_browse":
@@ -4395,6 +4423,35 @@ def qb_password_hash(pw):
     return '"@ByteArray(%s:%s)"' % (base64.b64encode(salt).decode(), base64.b64encode(key).decode())
 
 
+def qb_password_check(pw, stored):
+    """True if pw matches a Password_PBKDF2 value from qBittorrent.ini (checked here, nothing sent anywhere)."""
+    try:
+        inner = stored.strip('"')
+        inner = inner[inner.index("(") + 1:inner.rindex(")")]
+        salt_b64, key_b64 = inner.split(":", 1)
+        salt, key = base64.b64decode(salt_b64), base64.b64decode(key_b64)
+    except (ValueError, TypeError, AttributeError):
+        return False
+    got = hashlib.pbkdf2_hmac("sha512", (pw or "").encode("utf-8"), salt, 100000, len(key))
+    return hmac.compare_digest(got, key)
+
+
+def qb_webui(text):
+    """What qBittorrent.ini says about its Web UI, and the address SwarmScope should use to reach it."""
+    g = lambda k: ini_get(text, "Preferences", "WebUI\\" + k)
+    port = g("Port") or ""
+    port = int(port) if port.isdigit() else 8080
+    addr = (g("Address") or "*").strip()
+    host = "127.0.0.1" if addr in ("", "*", "0.0.0.0", "::", "::1", "localhost", "127.0.0.1") else addr
+    if ":" in host:
+        host = "[%s]" % host
+    https = g("HTTPS\\Enabled") == "true"
+    return {"enabled": g("Enabled") == "true", "port": port, "address": addr,
+            "bypass": g("LocalHostAuth") == "false", "login": bool(g("Password_PBKDF2")),
+            "hash": g("Password_PBKDF2") or "", "user": g("Username") or "admin", "https": https,
+            "url": "%s://%s:%d" % ("https" if https else "http", host, port)}
+
+
 def port_free(port):
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
@@ -4570,13 +4627,10 @@ class QbSetup:
             return st
         t = self.target()
         text = load_text(t["ini"]) if t["exe"] else ""
-        port = ini_get(text, "Preferences", "WebUI\\Port")
+        wu = qb_webui(text)
         st.update({"exe": t["exe"], "version": exe_version(t["exe"]), "portable": t["portable"], "profile": t["profile"],
                    "ini": t["ini"], "ini_found": bool(text), "running": bool(t["running"]),
-                   "webui": {"enabled": ini_get(text, "Preferences", "WebUI\\Enabled") == "true",
-                             "port": int(port) if (port or "").isdigit() else 8080,
-                             "bypass": ini_get(text, "Preferences", "WebUI\\LocalHostAuth") == "false",
-                             "login": bool(ini_get(text, "Preferences", "WebUI\\Password_PBKDF2"))},
+                   "webui": {k: wu[k] for k in ("enabled", "port", "address", "bypass", "login", "user", "https", "url")},
                    "bound": ini_get(text, "BitTorrent", "Session\\InterfaceName") or "",
                    "vpn": next((a["name"] for a in list_adapters() if a["up"] and is_vpn_adapter(a)), ""),
                    "winget": bool(self.winget()), "picked": bool(e.cfg.get("qb_exe"))})
@@ -4638,7 +4692,7 @@ class QbSetup:
             else:
                 if kind == "install":
                     self._install()
-                self._configure(bool(opts.get("vpn", True)))
+                self._configure(bool(opts.get("vpn", True)), opts.get("password") or "", bool(opts.get("replace")))
             j["state"] = "done"
         except QbError as x:
             j["state"], j["msg"] = "error", str(x)
@@ -4697,11 +4751,65 @@ class QbSetup:
             return
         raise QbError("qBittorrent is running, but SwarmScope still can't sign in to it. Use Set it up for me.")
 
-    def _configure(self, want_vpn):
+    def _configure(self, want_vpn, pw="", replace=False):
+        """Make qBittorrent's Web UI usable by SwarmScope, changing as little as possible.
+
+        A Web UI that is already on keeps its address, port and login: SwarmScope connects to it as it is (no
+        restart). Only a Web UI that is off, or has no login yet, or whose password the user asked to replace,
+        means editing qBittorrent.ini, which needs qBittorrent closed and restarted once."""
         t = self.target(True)
         if not t["exe"]:
             raise QbError("qBittorrent isn't installed. Use Install, or Browse to show SwarmScope where it is.")
         ver = exe_version(t["exe"])
+        text = load_text(t["ini"])
+        wu = qb_webui(text)
+        if pw and not wu["login"]:
+            pw = ""  # nothing to check it against: a new password is made below
+        if pw and not qb_password_check(pw, wu["hash"]):
+            raise QbError("That isn't qBittorrent's current Web UI password. Try again, or tick "
+                          "'I don't know it' to replace it.")
+        if replace:
+            pw = ""
+        keep = wu["login"] and not replace and bool(pw or wu["bypass"])
+        if wu["enabled"] and wu["login"] and not replace and not keep:
+            raise QbError("qBittorrent's Web UI already has a password. Enter it, or tick 'I don't know it' to replace it.")
+
+        if wu["enabled"] and keep:  # nothing in qBittorrent needs to change
+            url, user = wu["url"], wu["user"] if pw else ""
+            self._say("qBittorrent's Web UI is already on (%s). Keeping its settings and login as they are." % url)
+            if not t["running"]:
+                self._launch(t, text)
+        else:
+            url, user, pw = self._rewrite(t, text, wu, pw, keep)
+        qb = QBittorrent(url, user or None, pw or None)
+
+        def up():
+            try:
+                qb.call("app/version", raw=True)
+                return True
+            except QbError as x:
+                if str(x) in (REJECTED_MSG, BANNED_MSG):
+                    raise
+                return False
+        self._say("Connecting to qBittorrent's Web UI…")
+        if not self._wait(up, 300, 1.5):
+            raise QbError("qBittorrent is running, but its Web UI didn't answer on %s. If you changed its address "
+                          "or port, use It's already set up." % url)
+        ver = qb.call("app/version", raw=True).strip() or ver
+        bound = self._bind_vpn(qb) if want_vpn else ""
+        if t["profile"]:
+            self.e.cfg["qb_profile"] = t["profile"]
+        self.e.use_qb(url, user, pw)
+        self._say("Done: connected to qBittorrent %s%s." % (ver, " · bound to %s" % bound if bound else ""), "")
+
+    def _launch(self, t, text):
+        legal = ini_get(text, "LegalNotice", "Accepted") == "true"
+        self._say("Starting qBittorrent…", "" if legal else
+                  "qBittorrent shows its legal notice the first time it starts. Read it and click I Agree.")
+        start_detached([t["exe"]] + t["args"])
+
+    def _rewrite(self, t, text, wu, pw, keep):
+        """Close qBittorrent, back up and edit its settings file, start it again. Returns (url, user, password)."""
         if t["running"]:
             self._say("Closing qBittorrent so its settings can be changed…")
             close_gracefully(t["running"])
@@ -4712,52 +4820,48 @@ class QbSetup:
                 if not self._wait(lambda: not any(pid_alive(p) for p in t["running"]), 600, 1):
                     raise QbError("qBittorrent is still running. Quit it, then try again.")
             time.sleep(1.0)
+            text = load_text(t["ini"])  # qBittorrent saves its settings as it quits
+            wu = dict(qb_webui(text), hash=wu["hash"]) if keep else qb_webui(text)
         ini = t["ini"]
-        text = load_text(ini)
         os.makedirs(os.path.dirname(ini), exist_ok=True)
         if text:
             bak = "%s.before-swarmscope-%s.bak" % (ini, time.strftime("%Y%m%d-%H%M%S"))
             with open(bak, "w", encoding="utf-8", newline="") as fh:
                 fh.write(text)
             self._say("Backed up qBittorrent's settings to %s" % os.path.basename(bak))
-        old = ini_get(text, "Preferences", "WebUI\\Port")
-        ports = ([int(old)] if (old or "").isdigit() else []) + [8080] + list(range(8081, 8100))
-        port = next((p for p in ports if p != self.e.args.port and port_free(p)), None)
-        if not port:
-            raise QbError("Every port from 8080 to 8099 is taken, so qBittorrent's Web UI has nowhere to listen.")
-        user = ini_get(text, "Preferences", "WebUI\\Username") or "swarmscope"
-        pw = secrets.token_urlsafe(24)
-        text = ini_set(text, "Preferences", {
-            "WebUI\\Enabled": "true", "WebUI\\Address": "127.0.0.1", "WebUI\\Port": str(port),
-            "WebUI\\LocalHostAuth": "true", "WebUI\\Username": user, "WebUI\\Password_PBKDF2": qb_password_hash(pw)})
+        vals, done = {"WebUI\\Enabled": "true"}, []
+        if wu["enabled"]:
+            port = wu["port"]  # already in use by the user: keep address and port
+        else:
+            ports = [wu["port"], 8080] + list(range(8081, 8100))
+            port = next((p for p in ports if p != self.e.args.port and port_free(p)), None)
+            if not port:
+                raise QbError("Every port from 8080 to 8099 is taken, so qBittorrent's Web UI has nowhere to listen.")
+            vals["WebUI\\Port"] = str(port)
+            if wu["address"] in ("", "*", "0.0.0.0", "::"):
+                vals["WebUI\\Address"] = "127.0.0.1"  # was off: open it to this PC only
+            done.append("turned on its Web UI on port %d" % port)
+        user = wu["user"]
+        if keep:
+            done.append("kept its Web UI login")
+        else:
+            if not ini_get(text, "Preferences", "WebUI\\Username"):
+                user = "swarmscope"
+                vals["WebUI\\Username"] = user
+            pw = secrets.token_urlsafe(24)
+            vals["WebUI\\Password_PBKDF2"] = qb_password_hash(pw)
+            done.append("set a new random Web UI password for user %s" % user)
+        text = ini_set(text, "Preferences", vals)
         tmp = ini + ".swarmscope-tmp"
         with open(tmp, "w", encoding="utf-8", newline="") as fh:
             fh.write(text)
         os.replace(tmp, ini)
-        self._say("Turned on qBittorrent's Web UI on 127.0.0.1:%d, with a new random password." % port)
-        legal = ini_get(text, "LegalNotice", "Accepted") == "true"
-        self._say("Starting qBittorrent…", "" if legal else
-                  "qBittorrent shows its legal notice the first time it starts. Read it and click I Agree.")
-        start_detached([t["exe"]] + t["args"])
-        url = "http://127.0.0.1:%d" % port
-        qb = QBittorrent(url, user, pw)
-
-        def up():
-            try:
-                qb.call("app/version", raw=True)
-                return True
-            except QbError:
-                return False
-        if not self._wait(up, 300, 1.5):
-            raise QbError("qBittorrent started, but its Web UI didn't answer on %s within 5 minutes." % url)
-        ver = qb.call("app/version", raw=True).strip() or ver
-        bound = ""
-        if want_vpn:
-            bound = self._bind_vpn(qb)
-        if t["profile"]:
-            self.e.cfg["qb_profile"] = t["profile"]
-        self.e.use_qb(url, user, pw)
-        self._say("Done: connected to qBittorrent %s%s." % (ver, " · bound to %s" % bound if bound else ""), "")
+        self._say("Changed qBittorrent's settings: %s." % ", ".join(done))
+        wu = qb_webui(text)
+        url, user = wu["url"], (user if pw else "")
+        self.e.use_qb(url, user, pw)  # so the dashboard never retries the old login against the new settings
+        self._launch(t, text)
+        return url, user, pw
 
     def _bind_vpn(self, qb):
         try:
@@ -4810,8 +4914,7 @@ class QbSetup:
         text = load_text(t["ini"]) if t["exe"] else ""
         if ini_get(text, "Preferences", "WebUI\\Enabled") != "true":
             return {"error": "qBittorrent's Web UI is off. Use Set it up for me."}
-        port = ini_get(text, "Preferences", "WebUI\\Port") or "8080"
-        return self.e.plus.setup({"url": "http://127.0.0.1:%s" % port, "user": "", "password": ""})
+        return self.e.plus.setup({"url": qb_webui(text)["url"], "user": "", "password": ""})
 
 
 # --------------------------------------------------------------------------- web server

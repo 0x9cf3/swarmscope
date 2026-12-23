@@ -102,3 +102,6 @@ html[data-theme="mono"] { --g: #e6e6e6; --g2: #a8a8a8; --cyan: #c8c8c8; --orange
 .spin { width: 12px; height: 12px; border: 2px solid var(--line2); border-top-color: var(--g); border-radius: 50%; animation: wzspin .8s linear infinite; flex: none; }
 @keyframes wzspin { to { transform: rotate(360deg); } }
 .wzstart { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; border: 1px solid var(--g); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: rgba(61, 255, 158, .06); font-size: 11.5px; }
+.wzpw { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; }
+.wzpw .l-d { font-size: 10.5px; }
+.wzpwi { width: 100%; box-sizing: border-box; }
