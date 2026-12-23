@@ -1,0 +1,17 @@
+# PyInstaller version resource for SwarmScope.exe (shown in File Explorer → Properties → Details)
+VSVersionInfo(
+  ffi=FixedFileInfo(filevers=(2, 2, 0, 0), prodvers=(2, 2, 0, 0), mask=0x3f, flags=0x0, OS=0x40004,
+                    fileType=0x1, subtype=0x0, date=(0, 0)),
+  kids=[
+    StringFileInfo([StringTable('040904B0', [
+      StringStruct('CompanyName', '0x9cf3'),
+      StringStruct('FileDescription', 'SwarmScope - live security and swarm dashboard for qBittorrent'),
+      StringStruct('FileVersion', '2.2.0'),
+      StringStruct('InternalName', 'SwarmScope'),
+      StringStruct('LegalCopyright', 'MIT License'),
+      StringStruct('OriginalFilename', 'SwarmScope.exe'),
+      StringStruct('ProductName', 'SwarmScope'),
+      StringStruct('ProductVersion', '2.2.0')])]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)

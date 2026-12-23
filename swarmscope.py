@@ -46,7 +46,8 @@ from datetime import datetime, timezone
 
 VERSION = "2.2.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
-WEB = os.path.join(HERE, "web")
+FROZEN = bool(getattr(sys, "frozen", False))  # running as SwarmScope.exe (PyInstaller)
+WEB = os.path.join(getattr(sys, "_MEIPASS", HERE), "web")
 
 # --------------------------------------------------------------------------- helpers
 
@@ -665,9 +666,12 @@ class DemoWorld:
         r = self.r
         if len(self.used) > 740:
             self.used = set(ip for t in self.peers.values() for ip in (p["ip"] for p in t.values()))
-        city = r.choice(DEMO_CITIES)
         v6 = r.random() < 0.06
         ip = self._ip(v6)
+        old = self.ipinfo.get(ip)
+        # after hours the address pool wraps: a reused address keeps its first city, like a real one would
+        city = next((c for c in DEMO_CITIES if old and c[0] == old.get("city") and c[2] == old.get("countryCode")),
+                    None) or r.choice(DEMO_CITIES)
         kind = r.choices(["res", "mob", "dc", "vpn"], [70, 5, 12, 13])[0]
         dashed = ip.replace(".", "-").replace(":", "-")
         if kind == "dc":
@@ -1843,6 +1847,9 @@ class Engine:
         pl = getattr(self, "plus", None)
         if pl:
             pl.on_event(kind, kw)
+        tr = getattr(self, "tray", None)
+        if tr:
+            tr.on_event(kind, kw)
 
     def save_cfg(self):
         if self.demo or not self.args.cfg_path:
@@ -4274,6 +4281,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._file("index.html", "text/html; charset=utf-8")
             if u.path == "/world.json":
                 return self._file("world.json", "application/json", cache=True)
+            if u.path in ("/icon.png", "/favicon.ico"):
+                return self._file("icon.png", "image/png", cache=True)
             if u.path == "/api/state":
                 try:
                     since = int((q.get("since") or ["-1"])[0])
@@ -4321,6 +4330,129 @@ def parse_home(s):
     return {"lat": lat, "lon": lon, "name": name, "city": name.split(" ")[0]}
 
 
+# --------------------------------------------------------------------------- desktop app (exe): tray, autostart, alerts
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def message_box(text, title="SwarmScope"):
+    if sys.platform == "win32":
+        try:
+            ctypes.windll.user32.MessageBoxW(None, text, title, 0x40)
+            return
+        except Exception:
+            pass
+    print(text)
+
+
+APP_BROWSERS = (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe",
+                r"BraveSoftware\Brave-Browser\Application\brave.exe")
+OPEN_IN_TAB = False   # --browser: plain browser tab instead of the app window
+
+
+def open_dashboard(url):
+    """Opens the dashboard in its own window (Edge or Chrome "app mode": no tabs or address bar, its own taskbar
+    icon, remembers its size). Falls back to a normal browser tab."""
+    if sys.platform == "win32" and not OPEN_IN_TAB:
+        roots = [os.environ.get(k) for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
+        for rel in APP_BROWSERS:
+            for root in filter(None, roots):
+                exe = os.path.join(root, rel)
+                if os.path.isfile(exe):
+                    try:
+                        # its own browser profile, so the window remembers its size and stays apart from your tabs
+                        prof = os.path.join(data_dir(), "window")
+                        subprocess.Popen([exe, "--app=" + url, "--user-data-dir=" + prof, "--no-first-run",
+                                          "--no-default-browser-check", "--window-size=1600,960"],
+                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                        return
+                    except OSError:
+                        pass
+    webbrowser.open(url)
+
+
+def already_running(port):
+    """True if a SwarmScope dashboard already answers on this port."""
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/state" % port, timeout=2) as r:
+            return "version" in json.loads(r.read().decode("utf-8"))
+    except Exception:
+        return False
+
+
+def autostart_get():
+    if sys.platform != "win32":
+        return False
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            winreg.QueryValueEx(k, "SwarmScope")
+            return True
+    except OSError:
+        return False
+
+
+def autostart_set(on):
+    """Start with Windows: adds or removes this exe in the current user's Run key (no admin needed)."""
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+        if on:
+            winreg.SetValueEx(k, "SwarmScope", 0, winreg.REG_SZ, '"%s" --no-browser' % sys.executable)
+        else:
+            try:
+                winreg.DeleteValue(k, "SwarmScope")
+            except OSError:
+                pass
+
+
+class Tray:
+    """System tray icon: open the dashboard, start with Windows, quit. Also pops Windows notifications when the
+    kill switch trips or the VPN comes back, since nobody watches a dashboard all day."""
+
+    def __init__(self, url, eng, srv):
+        import pystray
+        from PIL import Image
+        self.url, self.eng, self.srv, self.ps = url, eng, srv, pystray
+        img = Image.open(os.path.join(WEB, "icon.png"))
+        M = pystray.MenuItem
+        self.icon = pystray.Icon("SwarmScope", img, "SwarmScope " + VERSION, menu=pystray.Menu(
+            M("Open dashboard", self.open, default=True),
+            M("Start with Windows", self.toggle_autostart, checked=lambda _: autostart_get()),
+            pystray.Menu.SEPARATOR,
+            M("Quit SwarmScope", self.quit)))
+        self.last_note = 0
+
+    def open(self, *_):
+        open_dashboard(self.url)
+
+    def toggle_autostart(self, *_):
+        try:
+            autostart_set(not autostart_get())
+        except OSError as e:
+            message_box("Couldn't change the startup setting: %s" % e)
+
+    def on_event(self, kind, e):
+        msg = str(e.get("msg") or "")
+        important = e.get("level") == "alert" or msg.startswith("VPN back")  # not arm/disarm clicks
+        if kind != "ks" or not important or now() - self.last_note < 5:
+            return
+        self.last_note = now()
+        try:
+            self.icon.notify(msg, "SwarmScope kill switch")
+        except Exception:
+            pass
+
+    def quit(self, *_):
+        try:
+            self.eng.save()
+            self.eng.save_cfg()
+        finally:
+            self.icon.stop()
+            threading.Thread(target=self.srv.shutdown, daemon=True).start()
+
+    def run(self):
+        self.icon.run()
+
+
 def _fix_console():
     """The log uses symbols (─ ★ →). Before Python 3.15, Windows output that's redirected to a file or pipe is
     cp1252 and would crash on them; with no console at all (pythonw, a windowed exe) stdout is None."""
@@ -4348,7 +4480,19 @@ def main():
     ap.add_argument("--demo", action="store_true", help="simulated swarm, no qBittorrent needed")
     ap.add_argument("--no-browser", action="store_true", help="don't open the browser")
     ap.add_argument("--quiet", action="store_true", help="don't print the live connection log in this window")
+    ap.add_argument("--tray", action="store_true", help="run in the system tray (the default for SwarmScope.exe)")
+    ap.add_argument("--browser", action="store_true", help="open the dashboard in a normal browser tab, not its own window")
     args = ap.parse_args()
+    global OPEN_IN_TAB
+    OPEN_IN_TAB = args.browser
+    use_tray = args.tray or FROZEN
+    if use_tray:
+        args.quiet = True
+    if already_running(args.port):
+        # double-clicked again: just bring up the dashboard that's already running
+        if not args.no_browser:
+            open_dashboard("http://127.0.0.1:%d/" % args.port)
+        return
     load_countries()
 
     home = parse_home(args.home)
@@ -4383,7 +4527,15 @@ def main():
     threading.Thread(target=eng.geo_worker, daemon=True, name="geo").start()
 
     Handler.engine = eng
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    try:
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    except OSError as e:
+        msg = ("SwarmScope can't use port %d: another program is using it (%s).\n\n"
+               "Close that program, or start SwarmScope with --port and a different number." % (args.port, e))
+        if use_tray:
+            message_box(msg)
+            return
+        raise SystemExit(msg)
     srv.daemon_threads = True
     url = "http://127.0.0.1:%d/" % args.port
     print("%s  SwarmScope %s%s  dashboard %s%s%s  ·  %s  ·  Ctrl+C to stop%s" % (
@@ -4393,7 +4545,17 @@ def main():
               + RST)
     print(DRK + "  " + "─" * 100 + RST)
     if not args.no_browser:
-        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.8, lambda: open_dashboard(url)).start()
+    if use_tray:
+        try:
+            tray = Tray(url, eng, srv)
+        except Exception as e:  # pystray/Pillow missing when run as a script: carry on without a tray
+            print("no tray icon (%s): pip install pystray pillow" % e)
+        else:
+            eng.tray = tray
+            threading.Thread(target=srv.serve_forever, daemon=True, name="http").start()
+            tray.run()
+            return
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

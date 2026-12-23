@@ -1,102 +1,216 @@
+<div align="center">
+
+<img src="web/icon.png" width="96" alt="SwarmScope icon">
+
 # SwarmScope
 
-A live command center for **qBittorrent**. It shows who you're connected to on a 3D globe, scores every peer for threats, checks that your VPN isn't leaking, and can stop your torrents the moment the VPN drops.
+**A live security and swarm dashboard for qBittorrent.**
 
-It's a single Python file with **no dependencies**. It runs locally on `127.0.0.1` and opens in your browser.
+See every peer on a 3D globe, catch fake and spying peers, prove your VPN isn't leaking,
+and stop your torrents the moment the VPN drops.
 
-![World view](docs/world.png)
+**Windows** · **one 16 MB exe, nothing to install** · **runs 100% on your PC** · **MIT licensed**
+
+[Download](#download) · [Features](#features) · [Setup](#setup) · [Privacy](#privacy-and-security) · [FAQ](#faq)
+
+</div>
+
+![SwarmScope world view](docs/world.png)
+
+## Why SwarmScope
+
+qBittorrent is an excellent downloader, but it shows your peers as a plain table and leaves security up to you. SwarmScope sits beside it and adds what it's missing:
+
+- **It protects you.** A kill switch stops every torrent within seconds if your VPN drops. A leak test proves your real IP isn't exposed. Peer Guard spots fake clients, peers lying about their progress, and the datacenter "watchers" that copyright-monitoring firms use, and bans them automatically if you want.
+- **It shows you what's actually happening.** Every peer on a live globe: who they are, where they are, what network they're on, how fast the connection is against the speed of light, and how much you're trading.
+- **It runs your torrents for you.** Health grades, a stall doctor, smart seeding, speed schedules, game mode, a disk-space guard and auto-sorting.
+- **It's fun to leave open.** 62 achievements with 290 tiers, weekly challenges and ranks, unlocked by the real swarm you connect to.
+
+Everything happens on your own PC. There's no account, no cloud, no telemetry, and nothing to install.
+
+## Download
+
+1. Download **`SwarmScope.exe`** from the [latest release](../../releases/latest).
+2. Double-click it.
+
+That's it: no installer and no Python needed. See [Setup](#setup) for the one setting qBittorrent needs.
+
+> **"Windows protected your PC"?** The exe isn't code-signed (signing costs hundreds of dollars a year), so Windows warns about it. Click **More info → Run anyway**. Some antivirus programs also wrongly flag apps packaged with PyInstaller. The full source is here, and you can [build the exe yourself](#build-from-source).
 
 ## Features
 
-**World**
-- 3D globe, flat map, radar and swarm views of every connected peer, with traffic arcs and country labels
-- Live terminal: connects, disconnects, pings, reverse DNS, bans and unlocks as they happen
-- Click any peer for full details: client, OS guess, location, ISP and network type, latency against the light-speed limit, transfer stats
+### 🌍 World: your swarm, live
 
-**Security and privacy**
-- **Kill switch**: stops every torrent when the VPN adapter goes down or your public IP stops looking like a VPN, and can restart them once it's back
-- **Leak test**: checks your public IP, whether qBittorrent is bound to the VPN adapter, the address the swarm sees, and IPv6
-- Port check, tracker privacy audit (flags private passkeys sent over plain HTTP), and how much of your traffic is encrypted
+- **Four views:** a 3D globe, a flat map, a radar and a swarm graph, with traffic arcs showing who's sending and who's receiving.
+- **Live terminal:** connects, disconnects, pings, reverse DNS names, bans and unlocks as they happen. Click an achievement to see its details, or a new country to fly there on the globe.
+- **Peer details:** click any peer for everything SwarmScope knows:
+  - **Identity:** client and version decoded from its peer ID, and a best guess at its operating system from its network fingerprint
+  - **Location:** city, country, time zone, distance and bearing from you
+  - **Network:** ISP, ASN, and whether it's a home, mobile, VPN or datacenter connection
+  - **Physics:** ping, hop count, and how close the connection gets to the speed-of-light limit
+  - **Transfer:** speeds, totals, their progress and how many of their pieces you need
+- **Focus:** hover or click any country, client or network to highlight just those peers in every view.
 
-**Peer Guard**
-- A threat score from 0 to 100 for every peer: fake clients, fake seeds, datacenter "watchers", leech clients, blocklists
-- Rules that auto-ban matching peers (permanently or for a set time), a searchable ban list with notes, export and import
-- Blocklist subscriptions (P2P, DAT, CIDR, `.gz`) and a crawler list of networks you don't trust
+### 🛡️ Security: kill switch and leak test
 
-**Torrents**
-- A health grade from A to F for each torrent, based on how many full copies exist
-- Stall doctor, "you're the last seed" warnings, rare-piece map, best seeders, duplicate finder
+<img src="docs/security.png" alt="Security view">
 
-**Automate**
-- Smart seeding (stop at a ratio unless the torrent is rare), private-tracker seed goals
-- Speed schedule, game mode (slows down while a game runs), disk-space guard
-- Auto-move finished files by type, watch folder for `.torrent` and magnet files, RSS rules
+- **Kill switch:** watches your VPN adapter and your public IP. If the VPN drops or your IP stops looking like a VPN, it stops every torrent within seconds. When the VPN has been healthy again for 15 seconds, it can restart them. It also sends a Windows notification either way.
+- **Boot guard:** arms the kill switch automatically every time SwarmScope starts.
+- **Leak test:** checks your public IP, whether qBittorrent is bound to the VPN adapter, the address the swarm actually sees, and IPv6 exposure. It tells you exactly what to fix.
+- **Security grade (A–F):** a posture score covering encryption, binding, Web UI exposure and more, with a "fix these first" list.
+- **Port check:** tells you whether peers can reach you, and why not if they can't.
+- **Tracker privacy audit:** flags trackers that announce in plain text, and private-tracker passkeys sent over plain HTTP, where anyone in between could steal them.
+- **Encryption view:** how much of your traffic is encrypted, and how much your ISP (or VPN exit) could read.
 
-**Achievements and stats**
-- 62 achievements with 290 tiers (some hidden), weekly challenges, ranks and a shareable seeder card
-- Weekly report, history and lifetime stats
+### 🚫 Peer Guard: threat scores and auto-ban
 
-**Alerts**
-- Optional phone alerts through ntfy, Discord or Telegram for kill switch trips, bans and unlocks
+<img src="docs/guard.png" alt="Peer Guard view">
 
-<p>
-  <img src="docs/security.png" width="49%" alt="Security">
-  <img src="docs/guard.png" width="49%" alt="Peer Guard">
-</p>
-<p>
-  <img src="docs/torrents.png" width="49%" alt="Torrents">
-  <img src="docs/achievements.png" width="49%" alt="Achievements">
-</p>
+Every connected peer gets a **threat score from 0 to 100**, and each point has a reason you can read:
 
-## Requirements
+| Signal | Score |
+|---|---|
+| Known leech client (takes and never gives back) | +60 |
+| On one of your blocklists | +50 |
+| Fake client: claims to be one program, but its peer ID says another | +45 |
+| Fake seed: claims 100% but keeps downloading from you | +40 |
+| Datacenter IP sitting at 0% without trading a byte (a "watcher") | +35 |
+| Its network is on your crawler list | +30 |
+| Its progress went backwards | +30 |
+| Idle at 0% with no data either way | +20 |
+| Seen across your torrents and never traded data | +20 |
+| Many connections from one IP, or constant reconnecting | +15 each |
 
-- Windows 10 or 11
-- Python 3.12 or newer, from [python.org](https://www.python.org/downloads/)
-- qBittorrent with the Web UI turned on
+On top of the scores:
+
+- **Rules:** ban peers that match conditions you choose, permanently or for an hour, a day, a week or a month. You can combine 16 conditions: threat score, fake client, fake seed, watcher, leech, blocklist, crawler list, datacenter, VPN, plaintext, idle time, progress, client name, network name, country and port. Rules never touch your local network.
+- **Blocklists:** subscribe to P2P, DAT, CIDR or `.gz` lists, refreshed daily, with IPv4 and IPv6.
+- **Crawler list:** networks you don't trust. With learning on, banning a watcher adds its network automatically.
+- **Ban list:** searchable, with reasons, notes, expiry times, export and import. Temporary bans lift themselves.
+- **One click from anywhere:** ban a peer from its details panel or from the Security view's live threats column.
+
+### 📦 Torrents: health and stall doctor
+
+<img src="docs/torrents.png" alt="Torrents view">
+
+- **Health grade (A–F)** for every torrent, based on how many full copies exist in the swarm.
+- **Stall doctor:** explains why a download is stuck (no seeds, missing pieces, missing files, errors) and what to do about it.
+- **"You're the last seed" warnings:** when others can only finish through you.
+- **Rare and dead torrents**, a **piece map**, the **best seeders** for each torrent, and a **duplicate finder**.
+
+### ⚙️ Automate
+
+- **Smart seeding:** stop at a ratio you choose, but never stop a rare torrent.
+- **Private tracker goals:** keep seeding until a minimum time (72 hours by default) or ratio is reached.
+- **Speed schedule:** switch to slow mode during the hours you choose.
+- **Game mode:** slows torrents down while a game or call is running (CS2, Valorant, Fortnite, Apex, Zoom and Teams by default; add your own).
+- **Disk guard:** pauses downloads when free space runs low and resumes them when it's back.
+- **Auto-move:** sorts finished files by type (videos to one folder, disk images to another).
+- **Watch folder:** drop `.torrent` or magnet files in and they're added automatically.
+- **RSS rules:** manage qBittorrent's RSS feeds and download rules from SwarmScope.
+- **Safety first:** nothing in Automate can start a torrent while the kill switch is tripped.
+
+### 🏆 Achievements, challenges and stats
+
+<img src="docs/achievements.png" alt="Achievements view">
+
+- **62 achievements with 290 tiers** (Bronze to Diamond) across network, seeding, speed, downloads, world, security and physics, plus some hidden ones.
+- **Weekly challenges** worth bonus points, and **8 ranks** from *Script Kiddie* to *Legend*.
+- **Region unlocks** for every new country you connect to.
+- **Seeder card:** a shareable image of your rank and stats.
+- **Stats:** a weekly report, history charts, lifetime totals and a detailed "stats for nerds" view.
+
+### 🔔 Alerts and comfort
+
+- **Phone alerts** through ntfy, Discord or Telegram for kill switch trips, finished downloads, failed leak tests, high-threat peers, bans and unlocks. You choose which.
+- **Its own app window**, a **tray icon**, an optional **start with Windows** setting, and Windows notifications.
+- **5 themes:** Netrunner, Amber CRT, Ice, Synthwave and Mono. Optional sounds, and a bell that silences unlock pop-ups.
+- **Keyboard shortcuts:** `1`–`9` switch tabs, `G` `M` `R` `S` switch world views, `T` toggles the terminal, `Esc` closes panels.
 
 ## Setup
 
-1. In qBittorrent, open **Tools → Options → Web UI**:
-   - Tick **Web User Interface (Remote control)**
-   - Set **IP address** to `127.0.0.1` so nothing else on your network can reach it
-   - Either set a username and password, or tick **Bypass authentication for clients on localhost**
-2. Download this repository (green **Code** button → **Download ZIP**) and unzip it.
-3. Double-click **`SwarmScope.cmd`**. The dashboard opens in your browser.
-   If qBittorrent needs a password, SwarmScope asks for it once and stores it encrypted with Windows DPAPI.
+1. **Turn on qBittorrent's Web UI:** **Tools → Options → Web UI**
+   - Tick **Web User Interface (Remote control)**.
+   - Set **IP address** to `127.0.0.1`, so nothing else on your network can reach it.
+   - Either set a username and password, or tick **Bypass authentication for clients on localhost**.
+2. **Start SwarmScope.exe.** The dashboard opens in its own window and a globe icon appears in the system tray (Windows 11 may hide it under the **^** arrow).
+3. **If qBittorrent needs a password,** SwarmScope asks once and stores it encrypted with Windows DPAPI.
+4. **Recommended:** bind qBittorrent to your VPN (**Options → Advanced → Network interface → your VPN adapter**) and arm the kill switch. The leak test confirms both.
 
-No qBittorrent? Double-click **`SwarmScope (demo).cmd`** to explore a simulated swarm.
+Right-click the tray icon to **open the dashboard**, turn **Start with Windows** on or off, or **quit**. Closing the dashboard window doesn't stop SwarmScope; the kill switch and Guard keep running in the tray.
 
-### Command-line options
+**Just want to look around?** Run `SwarmScope.exe --demo` for a simulated swarm. No qBittorrent needed.
 
-```
-python swarmscope.py [--qb URL] [--user USER] [--password PASS] [--port 8765]
-                     [--home "lat,lon,Name"] [--no-geo] [--no-ping]
-                     [--demo] [--no-browser] [--quiet]
-```
+### Options
 
 | Option | What it does |
 |---|---|
-| `--qb` | qBittorrent Web UI address (default `http://127.0.0.1:8080`) |
+| `--demo` | Simulated swarm with fake addresses, for trying it out |
+| `--qb URL` | qBittorrent Web UI address (default `http://127.0.0.1:8080`) |
 | `--home "52.37,4.90,Amsterdam"` | Your location, for distances and bearings (remembered) |
-| `--no-geo` | Don't look up peer locations online |
+| `--no-geo` | Don't look up locations online (see [Privacy](#privacy-and-security)) |
 | `--no-ping` | Don't ping peers |
-| `--port` | Dashboard port (default 8765) |
+| `--port 8765` | Dashboard port |
+| `--browser` | Open in a normal browser tab instead of its own window |
+| `--no-browser` | Don't open the dashboard at startup |
 
-Keys: `1`–`9` switch tabs, `G` `M` `R` `S` switch world views, `T` toggles the terminal, `Esc` closes panels.
+## Privacy and security
 
-## Privacy
+SwarmScope is a security tool, so here is exactly what it does with your data:
 
-- The dashboard listens on `127.0.0.1` only. Changes need a custom header and a same-origin request, so other websites can't trigger bans or switch off the kill switch.
-- **Locations come from [ip-api.com](https://ip-api.com)**: peer IP addresses are sent there in batches and cached for 30 days. Your own public IP is checked there too (every 5 minutes, or every 20 seconds while the kill switch is armed), which is how SwarmScope knows the VPN is up. The free tier uses plain HTTP and is for non-commercial use. `--no-geo` turns all of it off.
-- Phone alerts only go to the services you set up yourself.
-- Settings, bans and achievements are stored in `%LOCALAPPDATA%\SwarmScope`. Alert tokens and your qBittorrent password are encrypted with Windows DPAPI.
+- **The dashboard only listens on your own PC** (`127.0.0.1`). Every action that changes something needs a special header and a same-site request, so a website open in your browser can't ban peers or switch off your kill switch.
+- **Locations come from [ip-api.com](https://ip-api.com).** Peer IP addresses are sent there in batches and cached for 30 days. Your own public IP is checked there too: every 5 minutes, or every 20 seconds while the kill switch is armed. That's how SwarmScope knows your VPN is up. The free service uses plain HTTP and is for non-commercial use. `--no-geo` turns all of this off, at the cost of city, ISP and VPN detection.
+- **Phone alerts** go only to the services you set up yourself.
+- **Your data stays local** in `%LOCALAPPDATA%\SwarmScope`. Alert tokens and your qBittorrent password are encrypted with Windows DPAPI, so they're useless on another PC.
+- **Pings and names:** SwarmScope pings the peers you're already connected to (`--no-ping` turns that off) and looks up their reverse DNS names through your normal DNS server.
+- **No telemetry, no accounts, no update checks.**
 
-## How it works
+## FAQ
 
-`swarmscope.py` polls the qBittorrent Web API once a second, enriches each peer (location, reverse DNS, ping, client fingerprint, threat score) and serves the dashboard from `web/`. The page is plain HTML, CSS and JavaScript with no build step.
+**Does SwarmScope download anything?**
+No. It's a dashboard. qBittorrent does the downloading; SwarmScope watches, protects and automates it.
 
-The world map is built from [Natural Earth](https://www.naturalearthdata.com/) country data (public domain) by `tools/build_world.py`.
+**Does it work with Transmission, Deluge or other clients?**
+Not yet. It's built so that other clients can be added; Transmission is planned next.
+
+**Will it slow down my downloads?**
+No. It asks qBittorrent for updates once a second, which is the same thing qBittorrent's own Web UI does.
+
+**What happens if I close the window?**
+SwarmScope keeps running in the tray, with the kill switch and Guard active. Quit from the tray icon to stop it.
+
+**Is the threat score always right?**
+No. It's a set of heuristics. A stalled seedbox can look like a watcher, for example. That's why every score shows its reasons and rules are off until you turn them on.
+
+**Is torrenting legal?**
+BitTorrent is a legal technology used for Linux ISOs, games, open movies and more. What you download is your responsibility.
+
+## Build from source
+
+You need Python 3.12 or newer. The app itself uses only Python's standard library.
+
+```powershell
+# run from source (no packages needed)
+python swarmscope.py
+python swarmscope.py --demo
+
+# build SwarmScope.exe (sets up its own build environment the first time)
+.\build_exe.cmd
+```
+
+`build_exe.cmd` creates `.buildenv` with PyInstaller, pystray and Pillow, draws the icon with `tools/make_icon.py`, and writes `dist\SwarmScope.exe`.
+
+**How it's built:** `swarmscope.py` polls qBittorrent's Web API once a second, enriches every peer (location, reverse DNS, ping, client fingerprint, threat score) and serves the dashboard from `web/`: plain HTML, CSS and JavaScript with no frameworks and no build step. The world map comes from [Natural Earth](https://www.naturalearthdata.com/) (public domain) through `tools/build_world.py`.
+
+## Roadmap
+
+- Support for Transmission, then Deluge and rTorrent
+- Offline location database, so peer IPs never leave your PC
+- Suspicious-file warnings (an `.exe` inside a "movie")
+- French translation
+- Read-only phone view on your home network
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). SwarmScope isn't affiliated with qBittorrent.
