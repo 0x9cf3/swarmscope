@@ -46,7 +46,7 @@ import urllib.request
 import webbrowser
 from datetime import datetime, timezone
 
-VERSION = "2.3.0"
+VERSION = "2.3.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 FROZEN = bool(getattr(sys, "frozen", False))  # running as SwarmScope.exe (PyInstaller)
 WEB = os.path.join(getattr(sys, "_MEIPASS", HERE), "web")
@@ -5110,6 +5110,18 @@ def open_dashboard(url):
     webbrowser.open(url)
 
 
+def app_window_open():
+    """True while the dashboard's own window is open. Edge/Chrome keep a locked 'lockfile' in its profile folder."""
+    lf = os.path.join(data_dir(), "window", "lockfile")
+    if not os.path.exists(lf):
+        return False
+    try:
+        with open(lf, "rb"):
+            return False  # left over from a closed window
+    except OSError:
+        return True
+
+
 def already_running(port):
     """True if a SwarmScope dashboard already answers on this port."""
     try:
@@ -5160,6 +5172,28 @@ class Tray:
             pystray.Menu.SEPARATOR,
             M("Quit SwarmScope", self.quit)))
         self.last_note = 0
+        self.stopped = False
+
+    def watch_window(self):
+        """The first time the dashboard window is closed, say that SwarmScope is still running: otherwise it looks
+        like it quit (nothing on screen, and the tray icon is often hidden under the ^ arrow)."""
+        was = False
+        while not self.stopped:
+            time.sleep(2)
+            if OPEN_IN_TAB or self.eng.cfg.get("tray_hint_shown"):
+                return
+            is_open = app_window_open()
+            if was and not is_open:
+                try:
+                    self.icon.notify("It keeps watching from the tray (by the clock, under the ^ arrow). Right-click "
+                                     "the globe icon to open the dashboard again or to quit.",
+                                     "SwarmScope is still running")
+                    self.eng.cfg["tray_hint_shown"] = True
+                    self.eng.save_cfg()
+                    self.eng.emit("sys", msg="window closed: SwarmScope keeps running in the tray")
+                except Exception:
+                    pass
+            was = is_open
 
     def open(self, *_):
         open_dashboard(self.url)
@@ -5182,6 +5216,7 @@ class Tray:
             pass
 
     def quit(self, *_):
+        self.stopped = True
         try:
             self.eng.save()
             self.eng.save_cfg()
@@ -5190,6 +5225,7 @@ class Tray:
             threading.Thread(target=self.srv.shutdown, daemon=True).start()
 
     def run(self):
+        threading.Thread(target=self.watch_window, daemon=True, name="window-watch").start()
         self.icon.run()
 
 
