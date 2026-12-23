@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# SwarmScope keeps its data in %LOCALAPPDATA%\SwarmScope, never here.
+# These guard against copies landing in the repo by accident.
+config.json
+plus.json
+achievements.json
+peer-profiles.json
+geo-cache.json
+*.log
+
+# build output (exe phase)
+build/
+dist/
+*.spec
+
+# OS / editor
+Thumbs.db
+Desktop.ini
+.DS_Store
+.vscode/
+.idea/

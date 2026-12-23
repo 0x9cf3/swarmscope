@@ -1,0 +1,1897 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SWARMSCOPE · qBittorrent</title>
+<style>
+:root {
+  --bg: #02060b; --panel: rgba(4, 13, 22, 0.94); --line: #0d3438; --line2: #15525a;
+  --g: #3dff9e; --g2: #00d27a; --pink: #ff2e6a; --cyan: #2ee6ff; --orange: #ff8a1f; --yellow: #ffd23f;
+  --blue: #4fb4ff; --purple: #b48cff; --dim: #5d7f8e; --text: #cfe8ef; --white: #f2fbff;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+  --termw: 420px; --chrome: #040b14;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font: 13px/1.35 var(--mono); overflow: hidden; }
+body { display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
+body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 99;
+  background: repeating-linear-gradient(0deg, rgba(0,0,0,0.13) 0 1px, transparent 1px 3px); mix-blend-mode: multiply; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+::-webkit-scrollbar { width: 9px; height: 9px; } ::-webkit-scrollbar-thumb { background: #12343b; border-radius: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* top block: brand row + tab row read as one bar */
+#top { position: relative; z-index: 20; background: linear-gradient(180deg, #0a1a2b 0%, #050d17 62%, var(--chrome) 100%);
+  box-shadow: 0 10px 28px rgba(0,0,0,.5); }
+#top::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, rgba(61,255,158,.05), rgba(61,255,158,.6) 18%, rgba(46,230,255,.45) 55%, rgba(61,255,158,.05)); }
+header { display: flex; align-items: center; gap: 16px; height: 46px; padding: 0 16px; position: relative; }
+.brand { font-weight: 800; letter-spacing: 3px; font-size: 15px; color: var(--white); white-space: nowrap; text-shadow: 0 0 12px rgba(61,255,158,.35); }
+.brand b { color: var(--g); } .brand small { color: var(--dim); letter-spacing: 1px; font-weight: 400; font-size: 11px; margin-left: 6px; }
+#pill { display: inline-flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 800; letter-spacing: 1.5px; color: var(--g); white-space: nowrap; text-transform: uppercase; }
+#pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; animation: blink 2s steps(1) infinite; }
+#pill.demo { color: var(--yellow); } #pill.err { color: var(--pink); }
+#torBtn { flex: 1; min-width: 0; text-align: left; padding: 6px 12px; border: 1px solid rgba(61,255,158,.13); border-radius: 7px;
+  background: rgba(255,255,255,.025); color: var(--white); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+#torBtn:hover { border-color: rgba(61,255,158,.5); background: rgba(61,255,158,.05); }
+#torMenu { position: absolute; top: 44px; left: 280px; width: min(640px, 70vw); max-height: 70vh; overflow: auto; display: none;
+  background: var(--panel); border: 1px solid var(--line2); border-radius: 8px; box-shadow: 0 10px 40px #000; z-index: 50; }
+#torMenu.open { display: block; }
+.tm { padding: 8px 12px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.tm:hover, .tm.sel { background: rgba(61,255,158,.07); } .tm.sel { box-shadow: inset 3px 0 var(--g); }
+.tm .n { color: var(--white); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm .m { color: var(--dim); font-size: 11px; display: flex; gap: 12px; margin-top: 3px; }
+.bar { height: 3px; background: #0c2228; border-radius: 2px; margin-top: 4px; overflow: hidden; } .bar i { display: block; height: 100%; background: var(--g); }
+.hstats { display: flex; gap: 16px; align-items: baseline; white-space: nowrap; font-size: 10.5px; color: var(--dim); letter-spacing: .5px; }
+.hstats b { font-size: 15px; letter-spacing: 0; } .dn { color: var(--blue); } .up { color: var(--orange); }
+#clock { color: var(--white); font-size: 13px; }
+#ksPill, .brand, #pill { flex-shrink: 0; } #torBtn { min-width: 140px; }
+@media (max-width: 1450px) { .brand small, .navr > span { display: none; } }
+@media (max-width: 1300px) { .h-dht, #clock { display: none; } header { gap: 12px; } }
+@media (max-width: 1120px) { .h-peers { display: none; } .tab { padding: 0 10px; letter-spacing: 1px; } }
+@media (max-width: 960px) { .hstats { display: none; } }
+@keyframes blink { 50% { opacity: .55; } }
+nav#tabs { display: flex; align-items: stretch; gap: 2px; height: 36px; padding: 0 10px; overflow-x: auto; overflow-y: hidden; }
+.tab { position: relative; padding: 0 14px; color: #6f95a3; font-weight: 700; letter-spacing: 1.5px; font-size: 11px; white-space: nowrap; border-radius: 7px 7px 0 0; }
+.tab b { color: #345764; margin-right: 7px; font-weight: 800; }
+.tab:hover { color: var(--white); background: rgba(255,255,255,.035); }
+.tab.on { color: var(--g); background: linear-gradient(180deg, rgba(61,255,158,0), rgba(61,255,158,.11)); text-shadow: 0 0 10px rgba(61,255,158,.45); }
+.tab.on b { color: var(--g2); }
+.tab.on::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px; background: var(--g); box-shadow: 0 0 10px var(--g), 0 0 2px var(--g); }
+#bellBtn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 26px; border-radius: 6px; border: 1px solid rgba(255,214,10,.35); color: var(--yellow); background: rgba(255,214,10,.06); }
+#bellBtn:hover { border-color: var(--yellow); background: rgba(255,214,10,.14); }
+#bellBtn.mute { color: var(--dim); border-color: rgba(93,127,142,.35); background: none; } #bellBtn.mute:hover { color: var(--white); }
+#bellBtn svg { width: 15px; height: 15px; }
+.navr > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; } #bellBtn { flex-shrink: 0; }
+.navr { min-width: 0; margin-left: auto; display: flex; align-items: center; gap: 12px; font-size: 10.5px; color: #3f6170; white-space: nowrap; padding-left: 12px; }
+#lwTog kbd { font: inherit; font-weight: 400; opacity: .5; margin-left: 6px; font-size: 10px; }
+/* live wire switch next to the logo */
+.lwctl { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+#lwBtn { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px 0 7px; border-radius: 13px; border: 1px solid rgba(61,255,158,.25);
+  font-size: 10px; font-weight: 800; letter-spacing: 1.5px; color: var(--g); background: rgba(61,255,158,.06); }
+#lwBtn i { font-style: normal; font-size: 15px; line-height: 1; color: var(--white); text-shadow: 0 0 10px rgba(61,255,158,.6); transition: transform .2s; }
+#lwBtn:hover { border-color: var(--g); background: rgba(61,255,158,.12); } #lwBtn:hover i { transform: rotate(45deg); }
+#lwBtn[data-m="on"] { color: #001a0d; background: var(--g); border-color: var(--g); box-shadow: 0 0 14px rgba(61,255,158,.35); } #lwBtn[data-m="on"] i { color: #001a0d; text-shadow: none; }
+#lwBtn[data-m="off"] { color: var(--dim); border-color: rgba(93,127,142,.35); background: none; } #lwBtn[data-m="off"] i { color: var(--dim); text-shadow: none; }
+
+/* shared focus bar */
+.fbar { display: none; align-items: center; gap: 7px; height: 30px; padding: 0 16px; overflow: hidden; white-space: nowrap;
+  background: linear-gradient(90deg, rgba(255,210,63,.11), rgba(255,210,63,.03) 55%, transparent); box-shadow: inset 0 1px 0 rgba(255,210,63,.18); }
+.fbar.on { display: flex; }
+.fbar .lbl { color: var(--yellow); font-size: 10px; font-weight: 800; letter-spacing: 1.5px; }
+.fchip { display: inline-flex; align-items: center; color: var(--yellow); border: 1px solid rgba(255,210,63,.5); background: rgba(255,210,63,.09); border-radius: 5px; padding: 1px 2px 1px 8px; font-size: 10.5px; font-weight: 800; letter-spacing: 1px; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.fchip button { color: var(--yellow); padding: 0 5px; } .fchip button:hover { color: var(--white); }
+#fCount { color: var(--yellow); font-size: 10.5px; white-space: nowrap; }
+.fclear { color: var(--dim); font-size: 10px; letter-spacing: 1px; } .fclear:hover { color: var(--white); }
+.hl, #log div.hl, #pBody tr.hl td { background: rgba(255,210,63,.13) !important; }
+#log div.hl, .threat.hl { box-shadow: inset 2px 0 var(--yellow); } #pBody tr.hl td:first-child { box-shadow: inset 2px 0 var(--yellow); }
+[data-fx], [data-fly], [data-flycc], [data-conn-ip] { cursor: pointer; }
+.hb[data-fx]:hover .l { color: var(--yellow); } .hb[data-fx]:hover .t i { background: var(--yellow); }
+.cell[data-fx]:hover, .kpi[data-fx]:hover { border-color: var(--yellow); box-shadow: 0 0 0 1px rgba(255,210,63,.25); }
+.encl [data-fx]:hover, .encn [data-fx]:hover { color: var(--yellow) !important; }
+.flink { border-bottom: 1px dotted rgba(255,210,63,.55); } .flink:hover { color: var(--yellow) !important; border-bottom-color: var(--yellow); }
+.toast { cursor: pointer; pointer-events: auto; }
+.fhint { font-size: 10.5px; color: var(--dim); margin: 2px 0 8px; } .fhint b { color: var(--yellow); font-weight: 700; }
+
+/* live wire (terminal) */
+#work { display: grid; grid-template-columns: var(--termw) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; }
+#work.noterm { grid-template-columns: minmax(0, 1fr); } #work.noterm #term { display: none; }
+#term { position: relative; display: grid; grid-template-rows: 32px minmax(0, 1fr); min-height: 0; min-width: 0;
+  background: linear-gradient(180deg, var(--chrome), #01050a 40%); box-shadow: inset -1px 0 0 rgba(61,255,158,.12); }
+#termGrip { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; z-index: 8; }
+#termGrip:hover, #termGrip.drag { background: linear-gradient(90deg, transparent 3px, rgba(61,255,158,.6) 3px 5px, transparent 5px); }
+.th { display: flex; align-items: center; gap: 5px; padding: 0 10px; font-size: 11px; }
+.th .t { color: var(--g); font-weight: 800; letter-spacing: 1.5px; margin-right: auto; white-space: nowrap; }
+#log { overflow-y: auto; overflow-x: hidden; padding: 4px 10px 8px; font-size: 12px; line-height: 1.55; }
+#log div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 3px; }
+#log div:hover { background: rgba(46,230,255,.06); white-space: normal; }
+#log .l-d { color: #a3c2cd; } #log .lgo { cursor: pointer; } #log .lgo:hover { text-decoration: underline; } #log .l-t { color: #4d7383; }
+#term.narrow #log .l-t { display: none; }
+
+/* layout */
+.chip { padding: 2px 8px; border: 1px solid var(--line2); border-radius: 4px; color: var(--dim); font-size: 10.5px; }
+.chip:hover { border-color: var(--g); color: var(--white); }
+.chip.on { color: #001a0d; background: var(--g); border-color: var(--g); font-weight: 700; }
+.l-t { color: #2d4a57; margin-right: 6px; } .l-g { color: var(--g); font-weight: 700; } .l-p { color: var(--pink); font-weight: 700; }
+.l-ip { color: var(--blue); cursor: pointer; } .l-ip:hover { text-decoration: underline; } .l-w { color: var(--white); }
+.l-d { color: var(--dim); } .l-pu { color: var(--purple); } .l-c { color: var(--cyan); } .l-y { color: var(--yellow); font-weight: 700; }
+.l-o { color: var(--orange); } .tag { font-weight: 700; } .tag.plain { color: var(--pink); } .tag.enc { color: var(--g); } .tag.hs { color: var(--yellow); }
+.lat1 { color: var(--g); } .lat2 { color: var(--yellow); } .lat3 { color: var(--orange); } .lat4 { color: var(--pink); }
+#view { position: relative; min-height: 0; overflow: hidden; background: radial-gradient(ellipse at 60% 40%, #061424, #010307 70%); }
+#cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#cv.grab { cursor: grab; } #cv.grabbing { cursor: grabbing; } #cv.cross { cursor: crosshair; } #cv.pointer { cursor: pointer; }
+.hview { position: absolute; inset: 0; overflow: auto; padding: 16px 18px 40px; display: none; background: rgba(1,5,9,.97); }
+.hview.on { display: block; }
+#ksPill { font-size: 11px; font-weight: 800; letter-spacing: 1.5px; padding: 6px 12px; border-radius: 6px; border: 1px solid rgba(255,46,106,.55); color: var(--pink); white-space: nowrap; background: rgba(255,46,106,.06); }
+#ksPill:hover { filter: brightness(1.25); }
+#ksPill.armed { color: #001a0d; background: var(--g); border-color: var(--g); box-shadow: 0 0 16px rgba(61,255,158,.45); }
+#ksPill.trip { color: #fff; background: var(--pink); border-color: var(--pink); animation: blink 1s steps(1) infinite; }
+[data-tip] { cursor: help; } button[data-tip], tr[data-tip], .ach[data-tip] { cursor: pointer; }
+.u { text-decoration: underline dotted #2f5d69; text-underline-offset: 3px; }
+
+/* overlays */
+.encrow { display: grid; grid-template-columns: 96px 1fr auto; gap: 12px; align-items: center; }
+.ring { width: 92px; height: 92px; border-radius: 50%; display: grid; place-items: center; }
+.ring > div { width: 70px; height: 70px; border-radius: 50%; background: #03101a; display: grid; place-items: center; text-align: center; }
+.ring b { font-size: 18px; color: var(--white); display: block; } .ring small { font-size: 8.5px; color: var(--dim); letter-spacing: 1px; }
+.encl div { margin: 3px 0; white-space: nowrap; } .encl .sub { color: var(--dim); padding-left: 12px; }
+.encn { text-align: right; } .encn div { margin: 3px 0; font-weight: 800; } .big { font-size: 18px; line-height: 1.05; }
+.ebar { height: 9px; margin: 10px 0; border-radius: 2px; overflow: hidden; display: flex; background: var(--pink); }
+.ebar i { background: var(--g); display: block; border-right: 2px solid #03101a; }
+.cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.cell { border: 1px solid var(--line); border-radius: 5px; padding: 5px 7px; background: rgba(0,0,0,.25); }
+.cell b { font-size: 16px; display: block; color: var(--white); } .cell span { color: var(--dim); font-size: 9.5px; letter-spacing: .5px; }
+.shield { line-height: 1.7; } .shield .s { font-weight: 800; padding: 1px 6px; border-radius: 3px; }
+.shield .ok { background: var(--g); color: #001a0d; } .shield .bad { background: var(--pink); color: #fff; } .shield .unk { background: #355; color: #fff; }
+#legend { position: absolute; right: 12px; bottom: 10px; font-size: 10.5px; color: var(--dim); text-align: right; pointer-events: none; z-index: 4; line-height: 1.6; }
+#legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 4px 0 10px; vertical-align: -1px; }
+#tip { position: fixed; pointer-events: none; z-index: 90; display: none; background: rgba(2,10,18,.97); border: 1px solid var(--line2);
+  border-radius: 6px; padding: 8px 10px; font-size: 11.5px; line-height: 1.5; box-shadow: 0 6px 24px #000; max-width: 380px; }
+#tip .h { color: var(--white); font-weight: 800; font-size: 12.5px; letter-spacing: .5px; margin-bottom: 2px; } #tip .cc { display: inline-block; padding: 0 4px; margin-right: 6px; border: 1px solid var(--g); color: var(--g); border-radius: 3px; font-size: 10px; }
+#err { position: absolute; inset: 0; display: none; place-items: center; z-index: 30; background: rgba(1,4,8,.8); }
+#err.on { display: grid; } #err div { max-width: 560px; padding: 20px 24px; border: 1px solid var(--pink); border-radius: 8px; background: #12040a; color: #ffc0d0; line-height: 1.6; }
+#err b { color: var(--pink); display: block; margin-bottom: 6px; letter-spacing: 2px; }
+#toasts { position: absolute; top: 10px; right: 12px; z-index: 40; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.toast { background: rgba(20,16,0,.95); border: 1px solid var(--yellow); border-radius: 6px; padding: 8px 12px; min-width: 260px; max-width: 380px;
+  box-shadow: 0 0 22px rgba(255,210,63,.35); animation: tin .35s ease-out; transition: opacity .7s ease-in, transform .7s ease-in; }
+.toast.hold .tbar { animation-play-state: paused; } .toast.open .tbar { display: none; }
+.toast.open { width: 360px; cursor: default; }
+.tx { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,214,10,.2); font-size: 11.5px; color: #d8cfae; }
+.tx-c { color: var(--dim); font-size: 10px; letter-spacing: 1.5px; }
+.tx-l { display: flex; gap: 6px; margin: 6px 0 4px; }
+.tx .kv { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 2px 8px; margin-top: 6px; } .tx .kv > div:nth-child(odd) { color: var(--dim); }
+.tx .kv > div:nth-child(even) { color: var(--white); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-n { margin-top: 8px; color: #c8b98a; } .tx-n b { color: var(--white); } .tx-n .pbar { margin-top: 5px; }
+.tx-b { display: flex; gap: 6px; margin-top: 10px; }
+.tx-b button { flex: 1; padding: 5px 0; border-radius: 5px; border: 1px solid rgba(255,214,10,.4); color: var(--yellow); font-size: 10px; font-weight: 800; letter-spacing: 1px; }
+.tx-b button:hover { background: rgba(255,214,10,.14); } .tx-b button[data-ta="close"] { flex: 0 0 auto; padding: 5px 10px; color: var(--dim); border-color: rgba(93,127,142,.4); }
+.toast.fade { opacity: 0; transform: translateY(-10px); pointer-events: none; }
+.toast .tbar { height: 2px; margin: 7px -12px -8px; background: currentColor; opacity: .35; transform-origin: left; animation: tbar 5s linear forwards; }
+@keyframes tbar { to { transform: scaleX(0); } }
+.toast .a { color: var(--yellow); font-weight: 800; font-size: 10px; letter-spacing: 2px; } .toast .n { color: var(--white); font-weight: 800; font-size: 14px; }
+.toast .d { color: #c8b98a; font-size: 11px; }
+.toast.red { background: rgba(30,0,8,.96); border-color: var(--pink); box-shadow: 0 0 22px rgba(255,46,106,.4); } .toast.red .a { color: var(--pink); } .toast.red .d { color: #f3a9bd; }
+.toast.green { background: rgba(0,24,12,.96); border-color: var(--g); box-shadow: 0 0 22px rgba(61,255,158,.3); } .toast.green .a { color: var(--g); } .toast.green .d { color: #9fd9bb; }
+.toast.cyan { background: rgba(0,18,24,.96); border-color: var(--cyan); box-shadow: 0 0 22px rgba(46,230,255,.3); } .toast.cyan .a { color: var(--cyan); } .toast.cyan .d { color: #9fcfd9; }
+@keyframes tin { from { transform: translateX(40px); opacity: 0; } } @keyframes tout { to { opacity: 0; transform: translateY(-10px); } }
+
+/* drawer */
+#drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(480px, 92%); background: rgba(2,9,15,.97); border-left: 1px solid var(--line2);
+  transform: translateX(105%); transition: transform .25s ease; z-index: 35; overflow-y: auto; padding: 14px 16px 30px; box-shadow: -20px 0 50px rgba(0,0,0,.6); }
+#drawer.open { transform: none; }
+#drawer .x { position: sticky; top: 0; float: right; color: var(--dim); font-size: 18px; padding: 0 4px; } #drawer .x:hover { color: var(--white); }
+.dh .ip { font-size: 19px; font-weight: 800; color: var(--blue); word-break: break-all; } .dh .host { color: var(--cyan); margin: 2px 0 6px; word-break: break-all; }
+.badges { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 4px; }
+.bd { font-size: 10px; font-weight: 800; letter-spacing: .5px; padding: 1px 6px; border-radius: 3px; border: 1px solid; }
+.bd.g { color: var(--g); } .bd.p { color: var(--pink); } .bd.y { color: var(--yellow); } .bd.c { color: var(--cyan); } .bd.o { color: var(--orange); } .bd.u { color: var(--purple); }
+.sec2 { margin-top: 14px; } .sec2 h4 { margin: 0 0 6px; color: var(--g); font-size: 10.5px; letter-spacing: 2px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.kv { display: grid; grid-template-columns: 138px 1fr; gap: 3px 10px; font-size: 12px; }
+.kv > div:nth-child(odd) { color: var(--dim); } .kv > div:nth-child(even) { color: var(--white); word-break: break-word; }
+.flagl div { font-size: 12px; margin: 2px 0; } .flagl b { display: inline-block; width: 20px; color: var(--yellow); }
+.dbtn { margin-top: 10px; padding: 5px 10px; border: 1px solid var(--g); border-radius: 5px; color: var(--g); font-weight: 700; font-size: 11px; }
+.dbtn:hover { background: rgba(61,255,158,.12); }
+pre.raw { background: #000; border: 1px solid var(--line); padding: 8px; font-size: 11px; color: #9fd; max-height: 340px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+canvas.spark { width: 100%; height: 70px; display: block; background: #000c12; border: 1px solid var(--line); border-radius: 4px; }
+
+/* shared panels */
+h3.sect { color: var(--g); letter-spacing: 2px; font-size: 12px; margin: 26px 0 4px; border-bottom: 1px solid var(--line); padding-bottom: 5px; }
+h3.sect:first-child { margin-top: 0; }
+p.sd { color: var(--dim); font-size: 11.5px; margin: 0 0 10px; }
+.card, .np { border: 1px solid var(--line2); border-radius: 8px; padding: 12px 14px; background: rgba(4,14,22,.82); min-width: 0; }
+.card h4, .np h4 { margin: 0 0 4px; color: var(--g); font-size: 10.5px; letter-spacing: 2px; display: flex; align-items: center; gap: 8px; }
+.card h4 .r, .np h4 .r { margin-left: auto; letter-spacing: 0; }
+.np .sub, .card .sub { color: var(--dim); font-size: 11px; margin: 0 0 10px; }
+.btn { padding: 4px 10px; border: 1px solid var(--line2); border-radius: 5px; font-size: 11px; font-weight: 700; color: var(--text); white-space: nowrap; }
+.btn:hover { border-color: var(--g); color: var(--white); }
+.btn.red { border-color: var(--pink); color: var(--pink); } .btn.red:hover { background: rgba(255,46,106,.14); }
+.btn.yel { border-color: var(--yellow); color: var(--yellow); } .btn.yel:hover { background: rgba(255,210,63,.1); }
+select { background: #000; color: var(--white); border: 1px solid var(--line2); border-radius: 5px; font: inherit; font-size: 11.5px; padding: 3px 6px; max-width: 100%; }
+.toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; user-select: none; padding: 5px 0; }
+.toggle .sw { flex: none; width: 34px; height: 18px; border-radius: 9px; background: #14262d; position: relative; border: 1px solid var(--line2); margin-top: 1px; }
+.toggle .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #6f909c; transition: left .15s; }
+.toggle.on .sw { background: var(--g2); border-color: var(--g2); } .toggle.on .sw::after { left: 18px; background: #001a0d; }
+.toggle .tx b { color: var(--white); font-weight: 700; } .toggle .tx div { color: var(--dim); font-size: 11px; }
+.kv { display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 4px 14px; font-size: 12px; }
+.kv > div:nth-child(odd) { color: var(--dim); } .kv > div:nth-child(even) { color: var(--white); word-break: break-word; }
+
+/* peers view */
+.toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+.toolbar input { background: #000; border: 1px solid var(--line2); color: var(--white); font: inherit; padding: 5px 9px; border-radius: 5px; width: 260px; }
+.twrap { overflow-x: auto; }
+table.pt { border-collapse: collapse; font-size: 11.5px; width: 100%; }
+table.pt.fixed { table-layout: fixed; width: auto; }
+table.pt th { text-align: left; color: var(--g); font-size: 10px; letter-spacing: 1px; padding: 6px 8px; border-bottom: 1px solid var(--line2); cursor: pointer; white-space: nowrap; position: sticky; top: -16px; background: #010509; overflow: hidden; text-overflow: ellipsis; z-index: 2; }
+table.pt th.s::after { content: " ▾"; } table.pt th.s.asc::after { content: " ▴"; }
+table.pt th .rg { position: absolute; right: 0; top: 0; bottom: 0; width: 8px; cursor: col-resize; }
+table.pt th .rg::after { content: ""; position: absolute; right: 3px; top: 5px; bottom: 5px; width: 1px; background: var(--line2); }
+table.pt th .rg:hover::after, table.pt th .rg.drag::after { background: var(--g); width: 2px; }
+table.pt td { padding: 4px 8px; border-bottom: 1px solid rgba(13,52,56,.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.pt tbody tr:hover td { background: rgba(46,230,255,.06); cursor: pointer; }
+td.r, th.r { text-align: right; }
+.mini { display: inline-block; width: 40px; height: 5px; background: #0c2228; border-radius: 2px; vertical-align: 1px; margin-right: 5px; } .mini i { display: block; height: 100%; border-radius: 2px; }
+.bdg { font-size: 9.5px; font-weight: 800; letter-spacing: .5px; padding: 0 4px; border-radius: 3px; border: 1px solid; margin-left: 4px; }
+
+/* security */
+.sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px; align-items: start; }
+.grade { font-size: 64px; font-weight: 900; line-height: .95; }
+.posrow { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; margin: 6px 0 10px; }
+.counts { display: grid; grid-template-columns: repeat(2, auto); gap: 4px 16px; font-size: 12px; width: max-content; }
+.st { display: inline-block; font-size: 9.5px; font-weight: 900; letter-spacing: 1px; padding: 2px 0; border-radius: 3px; text-align: center; width: 64px; }
+.st.pass { background: var(--g); color: #001a0d; } .st.warn { background: var(--yellow); color: #1a1400; } .st.fail { background: var(--pink); color: #fff; } .st.info { background: #24414b; color: #cfe8ef; }
+.chk { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.chk:last-child { border-bottom: 0; }
+.chk .t { color: var(--white); font-weight: 800; } .chk .t small { color: var(--dim); font-weight: 400; margin-left: 8px; font-size: 10.5px; }
+.chk .d { color: #a9c7d1; font-size: 12px; margin-top: 2px; } .chk .f { color: var(--yellow); font-size: 11.5px; margin-top: 4px; }
+.bigbtn { width: 100%; padding: 12px 18px; border-radius: 7px; font-weight: 900; letter-spacing: 3px; font-size: 14px; border: 2px solid var(--g); color: var(--g); margin: 4px 0 10px; }
+.bigbtn:hover { background: rgba(61,255,158,.08); }
+.bigbtn.on { background: var(--g); color: #001a0d; box-shadow: 0 0 22px rgba(61,255,158,.45); }
+.bigbtn.trip { background: var(--pink); border-color: var(--pink); color: #fff; box-shadow: 0 0 22px rgba(255,46,106,.5); }
+.ksl { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 5px 12px; font-size: 12px; margin-bottom: 8px; }
+.ksl > div { min-width: 0; overflow-wrap: anywhere; } .ksl select { width: 100%; }
+.ksl > div:nth-child(odd) { color: var(--dim); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+.klog { max-height: 160px; overflow: auto; font-size: 11px; border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; line-height: 1.6; }
+.note { color: var(--dim); font-size: 11px; line-height: 1.55; border-left: 2px solid var(--line2); padding-left: 10px; margin-top: 10px; }
+.threat { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+
+/* world view: mode switch + side panel */
+#wmodes { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: none; z-index: 6; background: rgba(3,12,20,.82);
+  border: 1px solid rgba(61,255,158,.16); border-radius: 9px; padding: 3px; gap: 2px; box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+#view.world #wmodes { display: flex; } #view.world:not(.norail) #wmodes { left: calc((100% - 262px) / 2); }
+#wmodes button { padding: 4px 12px; font-size: 11px; font-weight: 800; letter-spacing: 1.5px; color: var(--dim); border-radius: 6px; white-space: nowrap; }
+#wmodes button:hover { color: var(--white); } #wmodes button.on { color: #001a0d; background: var(--g); }
+#wmodes button kbd { font: inherit; font-weight: 400; opacity: .5; margin-left: 6px; font-size: 10px; }
+#wmodes .sep { width: 1px; background: rgba(61,255,158,.15); margin: 3px 4px; }
+#rail { position: absolute; top: 0; right: 0; bottom: 0; width: 262px; overflow-y: auto; padding: 10px 10px 10px 0; display: none; z-index: 5; }
+#view.world #rail { display: block; } #view.world.norail #rail { display: none; }
+#view.world:not(.norail) #cv { width: calc(100% - 262px); }
+#view.world:not(.norail) #toasts, #view.world:not(.norail) #legend { right: 274px; }
+.rc { border: 1px solid rgba(61,255,158,.12); border-radius: 9px; background: rgba(3,12,20,.8); padding: 9px 11px; margin-bottom: 8px; }
+.rc[data-goview]:hover, .rc[data-fx]:hover { border-color: rgba(61,255,158,.45); cursor: pointer; } .rc.bad { border-color: rgba(255,46,106,.5); }
+.rh { display: flex; justify-content: space-between; font-size: 10px; font-weight: 800; letter-spacing: 1.5px; color: var(--g); margin-bottom: 6px; }
+.rh span { color: var(--dim); font-weight: 400; letter-spacing: .5px; }
+.rgrade { display: flex; gap: 12px; align-items: center; font-size: 11.5px; } .rgrade b { font-size: 34px; line-height: 1; }
+.rtr { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; }
+.renc { font-size: 11px; } .renc b { font-size: 22px; color: var(--white); margin-right: 6px; }
+.rr { display: grid; grid-template-columns: minmax(0, 1fr) 64px 26px; gap: 6px; align-items: center; font-size: 11px; padding: 2px 0; }
+.rr .l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .rr .t { height: 4px; background: #0c2228; border-radius: 2px; overflow: hidden; }
+.rr .t i { display: block; height: 100%; background: var(--cyan); } .rr .v { text-align: right; color: var(--white); }
+.rr:hover .l { color: var(--yellow); } .rr:hover .t i { background: var(--yellow); }
+.rrank { display: flex; gap: 10px; align-items: center; font-size: 11px; } .rrank b { color: var(--white); font-size: 13px; }
+.rach { display: flex; gap: 7px; align-items: center; font-size: 11px; margin-top: 6px; cursor: pointer; } .rach:hover span { color: var(--yellow); }
+
+/* security tab */
+.sstrip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 4px 0 12px; }
+.stile { border: 1px solid var(--line2); border-radius: 10px; padding: 12px 14px; background: linear-gradient(180deg, rgba(10,28,40,.85), rgba(4,14,22,.85)); cursor: pointer; min-width: 0; }
+.stile:hover { border-color: var(--g); }
+.stile .b { font-size: 30px; font-weight: 900; color: var(--white); line-height: 1; }
+.stile .lb { font-size: 10.5px; letter-spacing: 2px; color: var(--dim); margin-top: 7px; font-weight: 800; }
+.stile .sb { font-size: 11px; color: #8fb6c4; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stile.ok { box-shadow: inset 3px 0 var(--g); } .stile.ok .b { color: var(--g); }
+.stile.bad { box-shadow: inset 3px 0 var(--pink); } .stile.bad .b { color: var(--pink); }
+.stile.warn { box-shadow: inset 3px 0 var(--yellow); } .stile.warn .b { color: var(--yellow); }
+.fixfirst { margin-bottom: 6px; } .ff { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 12px; margin: 6px 0; }
+/* security: main content on the left, threats pinned in the right third */
+.seclay { display: grid; grid-template-columns: minmax(0, 2fr) minmax(330px, 1fr); gap: 16px; align-items: start; }
+.secthr { position: sticky; top: -16px; max-height: calc(var(--secvh, 100vh) - 4px); overflow: auto; padding: 14px 12px 14px 14px; margin-top: -16px;
+  border-left: 1px solid rgba(255,46,106,.25); background: linear-gradient(180deg, rgba(30,0,10,.35), rgba(4,10,16,.2)); scrollbar-width: thin; }
+.secthr .card { margin-bottom: 12px; } .secthr.flash { animation: thrflash 1.2s ease-out; }
+@keyframes thrflash { 0% { box-shadow: inset 0 0 0 2px var(--pink); } 100% { box-shadow: inset 0 0 0 2px transparent; } }
+.secmain .sstrip { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.secmain .sg2 { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+@media (max-width: 1100px) { .seclay { grid-template-columns: minmax(0, 1fr); } .secthr { position: static; max-height: none; margin-top: 0; border-left: 0; } }
+.sg2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(390px, 1fr)); gap: 12px; align-items: start; }
+.sg3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; align-items: start; }
+.sl { font-size: 10.5px; letter-spacing: 1px; margin: 12px 0 4px; }
+.iph { font-size: 11.5px; line-height: 1.7; max-height: 150px; overflow: auto; }
+.tl { max-height: 320px; overflow: auto; } .tl > div { font-size: 11.5px; padding: 3px 0; border-bottom: 1px solid rgba(13,52,56,.55); }
+.tlk { display: inline-block; min-width: 92px; font-size: 10px; font-weight: 800; letter-spacing: 1px; color: var(--dim); }
+.tlk.ks { color: var(--yellow); } .tlk.ban { color: var(--pink); } .tlk.ip { color: var(--cyan); }
+@media (max-width: 1150px) { .sstrip { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* tier emblems */
+.emb { display: block; flex: none; overflow: visible; }
+.emb.l0 { filter: drop-shadow(0 0 5px rgba(240,140,70,.35)); } .emb.l1 { filter: drop-shadow(0 0 5px rgba(220,235,245,.35)); }
+.emb.l2 { filter: drop-shadow(0 0 7px rgba(255,205,60,.45)); } .emb.l3 { filter: drop-shadow(0 0 8px rgba(120,220,255,.5)); }
+.emb.l4 { filter: drop-shadow(0 0 10px rgba(160,200,255,.65)); } .emb.lk { filter: none; opacity: .9; }
+
+/* achievements */
+.rankcard { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: center; }
+.rankhex { width: 74px; height: 82px; font-size: 26px; }
+.rank-n { font-size: 28px; font-weight: 900; color: var(--white); letter-spacing: 1px; }
+.asum { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin: 12px 0 6px; }
+.asum > div { border: 1px solid var(--line2); border-radius: 8px; padding: 10px 12px; background: rgba(6,20,30,.7); }
+.asum > div > b { display: block; font-size: 22px; color: var(--white); } .asum > div > span { color: var(--dim); font-size: 10.5px; letter-spacing: 1px; }
+.tiers { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11px; color: var(--dim); margin: 10px 0 0; align-items: center; }
+.tiers span { display: inline-flex; align-items: center; gap: 6px; }
+.tiers .hex { width: 18px; height: 20px; font-size: 9px; }
+.latest { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; }
+.lach { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px; align-items: start; padding: 9px 11px; border-radius: 8px; cursor: pointer;
+  border: 1px solid rgba(255,214,10,.22); background: linear-gradient(135deg, rgba(255,214,10,.07), rgba(4,14,22,.85) 60%); }
+.lach:hover { border-color: var(--yellow); }
+.lach .n { color: var(--white); font-weight: 800; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lach .c { color: var(--yellow); font-size: 10px; letter-spacing: 1px; margin-top: 1px; }
+.lach .d { color: #a9c7d1; font-size: 11px; margin-top: 3px; } .lach .v { color: var(--dim); font-size: 10.5px; margin-top: 2px; }
+.agrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 8px; }
+.ach { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 11px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 11px; background: rgba(4,14,22,.82); cursor: pointer; }
+.ach:hover { border-color: var(--g); background: rgba(8,26,36,.9); }
+.ach.none .n { color: #8aa5ae; }
+.hex { width: 44px; height: 48px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); display: grid; place-items: center; font-size: 15px; font-weight: 900; color: #000; flex: none; }
+.bronze { background: linear-gradient(135deg, #f0a35e, #8a4f1c); } .silver { background: linear-gradient(135deg, #f2f6f8, #7d8f99); }
+.gold { background: linear-gradient(135deg, #ffe680, #c78b00); } .platinum { background: linear-gradient(135deg, #b9fff3, #4fa9ff); }
+.diamond { background: linear-gradient(135deg, #ffffff, #9ef3ff 45%, #c9a0ff); } .locked { background: #16262c; color: #4d6a74; }
+.ach .n { color: var(--white); font-weight: 800; } .ach .c { color: var(--dim); font-size: 10px; letter-spacing: 1px; }
+.ach .nx { color: #a9c7d1; font-size: 11px; margin-top: 3px; } .ach .w { color: var(--yellow); font-size: 10.5px; margin-top: 4px; }
+.pbar { height: 5px; background: #0c2228; border-radius: 3px; overflow: hidden; margin-top: 6px; } .pbar i { display: block; height: 100%; background: var(--cyan); border-radius: 3px; }
+.pv { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--dim); margin-top: 3px; gap: 8px; }
+.pips { display: flex; gap: 3px; margin-top: 6px; } .pips i { width: 18px; height: 4px; border-radius: 2px; background: #1b2a30; }
+.bar { height: 4px; background: #0c2228; border-radius: 2px; margin-top: 6px; overflow: hidden; } .bar i { display: block; height: 100%; background: var(--g); }
+#modal { position: fixed; inset: 0; background: rgba(0,3,6,.78); display: none; place-items: center; z-index: 80; }
+#modal.on { display: grid; }
+#modal .box { width: min(780px, 94vw); max-height: 88vh; overflow: auto; background: #030c14; border: 1px solid var(--line2); border-radius: 10px; padding: 18px 22px 22px; box-shadow: 0 20px 60px #000; position: relative; }
+#modal .x { position: absolute; top: 10px; right: 14px; color: var(--dim); font-size: 18px; } #modal .x:hover { color: var(--white); }
+.mhead { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center; margin-bottom: 12px; }
+.mhead .hex { width: 64px; height: 70px; font-size: 22px; }
+.tierrow { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); align-items: start; }
+.tierrow .hex { width: 36px; height: 40px; font-size: 12px; }
+.tierrow .g { color: var(--white); font-weight: 700; } .tierrow .pt { color: var(--dim); font-size: 11px; white-space: nowrap; }
+.tierrow .kv { margin-top: 6px; font-size: 11.5px; grid-template-columns: 110px 1fr; }
+
+/* nerds */
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.kpi { border: 1px solid var(--line2); border-radius: 8px; padding: 9px 12px; background: rgba(6,20,30,.7); }
+.kpi b { display: block; font-size: 21px; color: var(--white); white-space: nowrap; } .kpi span { color: var(--dim); font-size: 10px; letter-spacing: 1px; }
+.ngrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 12px; align-items: start; }
+.np .kv { grid-template-columns: minmax(0, 1fr) auto; font-size: 12px; } .np .kv > div:nth-child(even) { text-align: right; color: var(--cyan); }
+.bl { position: relative; --lw: 150px; }
+.hb { display: grid; grid-template-columns: var(--lw) minmax(0, 1fr) 56px; gap: 10px; align-items: center; font-size: 11.5px; padding: 2px 0; }
+.hb:hover { background: rgba(46,230,255,.05); }
+.hb .l { color: #b9d3dc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .hb .t { height: 8px; background: #0b2027; border-radius: 2px; overflow: hidden; }
+.hb .t i { display: block; height: 100%; background: var(--cyan); border-radius: 0 4px 4px 0; } .hb .v { text-align: right; color: var(--white); }
+.grip { position: absolute; top: -2px; bottom: -2px; left: calc(var(--lw) + 2px); width: 8px; cursor: col-resize; z-index: 2; }
+.grip::after { content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 1px; background: #123a40; }
+.grip:hover::after, .grip.drag::after { background: var(--g); width: 2px; }
+.hist { display: flex; align-items: flex-end; gap: 4px; height: 110px; padding-top: 16px; margin-bottom: 4px; }
+.hist > div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; min-width: 0; }
+.hist i { display: block; width: 100%; background: var(--cyan); border-radius: 4px 4px 0 0; min-height: 1px; }
+.hist small { color: var(--white); font-size: 10px; margin-bottom: 2px; } .hist em { font-style: normal; color: var(--dim); font-size: 9.5px; margin-top: 3px; white-space: nowrap; }
+.np canvas { width: 100%; height: 110px; display: block; }
+.lg { display: flex; gap: 14px; font-size: 10.5px; color: var(--dim); margin: 4px 0 6px; } .lg i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: 3px; margin-right: 5px; }
+</style>
+<link rel="stylesheet" href="/plus.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="eB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffc996"/><stop offset=".5" stop-color="#c8743a"/><stop offset="1" stop-color="#6e3510"/></linearGradient>
+  <linearGradient id="eS" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#c3ced6"/><stop offset="1" stop-color="#66788a"/></linearGradient>
+  <linearGradient id="eG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff3b0"/><stop offset=".45" stop-color="#f2c230"/><stop offset="1" stop-color="#a06a00"/></linearGradient>
+  <linearGradient id="eP" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f0fffc"/><stop offset=".5" stop-color="#93e6ff"/><stop offset="1" stop-color="#3a7fc4"/></linearGradient>
+  <linearGradient id="eD" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".35" stop-color="#a8f3ff"/><stop offset=".7" stop-color="#b99cff"/><stop offset="1" stop-color="#5a4cff"/></linearGradient>
+</defs></svg>
+<div id="top">
+<header>
+  <div class="lwctl"><button id="lwBtn" data-m="on"><i>◆</i><span>TERMINAL</span></button></div>
+  <div class="brand">SWARM<b>SCOPE</b><small>// NETRUNNER v2</small></div>
+  <span id="pill">connecting</span>
+  <button id="torBtn" title="Choose which torrent to inspect">…</button>
+  <div class="hstats">
+    <span>DOWN <b class="dn" id="hDn">—</b></span>
+    <span>UP <b class="up" id="hUp">—</b></span>
+    <span class="h-peers">PEERS <b id="hPeers" style="color:var(--white)">—</b></span>
+    <span class="h-dht">DHT <b id="hDht" style="color:var(--white)">—</b></span>
+    <span id="clock">--:--:--</span>
+  </div>
+  <button id="ksPill" data-tip="KS">KILL SWITCH OFF</button>
+  <div id="torMenu"></div>
+</header>
+<nav id="tabs">
+  <button class="tab" data-v="w"><b>1</b>WORLD</button><button class="tab" data-v="5"><b>2</b>PEERS</button>
+  <button class="tab" data-v="6"><b>3</b>SECURITY</button><button class="tab" data-v="9"><b>4</b>GUARD</button>
+  <button class="tab" data-v="10"><b>5</b>TORRENTS</button><button class="tab" data-v="11"><b>6</b>AUTOMATE</button>
+  <button class="tab" data-v="7"><b>7</b>ACHIEVEMENTS</button><button class="tab" data-v="8"><b>8</b>STATS</button>
+  <button class="tab" data-v="12"><b>9</b>SETTINGS</button>
+  <div class="navr"><button id="bellBtn"></button><span>1–9 views · G M R S world · T terminal · Esc close</span></div>
+</nav>
+<div class="fbar" id="fbar"></div>
+</div>
+<div id="work">
+  <section id="term">
+    <div class="th"><span class="t">▌TERMINAL</span>
+      <button class="chip on" data-f="all">ALL</button><button class="chip" data-f="conn" title="connects and disconnects">CONN</button>
+      <button class="chip" data-f="ping">PING</button><button class="chip" data-f="dns" title="reverse DNS names">DNS</button>
+      <button class="chip" data-f="sec" title="kill switch, bans, errors">SEC</button><button class="chip" data-f="ach" title="achievements and regions">★</button>
+      <button class="chip" id="pauseBtn" title="Pause scrolling">❚❚</button>
+    </div>
+    <div id="log"></div>
+    <div id="termGrip" title="Drag to resize · double-click to reset"></div>
+  </section>
+  <div id="view">
+    <canvas id="cv"></canvas>
+    <div id="wmodes"><button data-wm="4">◍ GLOBE<kbd>G</kbd></button><button data-wm="2">▭ MAP<kbd>M</kbd></button><button data-wm="1">◎ RADAR<kbd>R</kbd></button><button data-wm="3">✺ SWARM<kbd>S</kbd></button><span class="sep"></span><button id="lwTog" title="Show or hide the terminal (T)">▤ TERMINAL<kbd>T</kbd></button><button id="railBtn" title="Show or hide the side panel (P)">▥ PANEL<kbd>P</kbd></button></div>
+    <aside id="rail"></aside>
+    <div class="hview" id="v5"></div>
+    <div class="hview" id="v6"></div>
+    <div class="hview" id="v7"></div>
+    <div class="hview" id="v8"></div>
+    <div class="hview" id="v9"></div>
+    <div class="hview" id="v10"></div>
+    <div class="hview" id="v11"></div>
+    <div class="hview" id="v12"></div>
+    <div id="legend"></div>
+    <div id="toasts"></div>
+    <div id="drawer"></div>
+    <div id="err"><div><b>NO SIGNAL</b><span id="errMsg"></span></div></div>
+  </div>
+</div>
+<div id="tip"></div>
+<div id="modal"><div class="box" id="modalBox"></div></div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const D = Math.PI / 180;
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pad = (n) => String(n).padStart(2, "0");
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function fmtB(b) { if (b == null || isNaN(b)) return "—"; const u = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"]; let i = 0; b = +b; while (Math.abs(b) >= 1024 && i < u.length - 1) { b /= 1024; i++; } return (i ? b.toFixed(b < 10 ? 2 : b < 100 ? 1 : 0) : Math.round(b)) + " " + u[i]; }
+const fmtR = (b) => fmtB(b) + "/s";
+function fmtDur(s) { if (s == null) return "—"; s = Math.max(0, Math.round(s)); if (s < 60) return s + "s"; if (s < 3600) return Math.floor(s / 60) + "m " + pad(s % 60) + "s"; if (s < 86400) return Math.floor(s / 3600) + "h " + pad(Math.floor(s % 3600 / 60)) + "m"; return Math.floor(s / 86400) + "d " + Math.floor(s % 86400 / 3600) + "h"; }
+const fmtN = (n) => n == null ? "—" : Number(n).toLocaleString("en-US");
+const fmtT = (t) => { const d = new Date(t * 1000); return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()); };
+const fmtDT = (t) => { if (!t) return "—"; const d = new Date(t * 1000); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + fmtT(t); };
+const km = (d) => d == null ? "—" : fmtN(Math.round(d)) + " km";
+const pct = (x, n = 1) => x == null ? "—" : (x * 100).toFixed(n) + "%";
+const compass = (b) => b == null ? "" : ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"][Math.round(b / 22.5) % 16];
+function hash01(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 100000) / 100000; }
+function latCls(ms) { return ms == null ? "lat4" : ms < 60 ? "lat1" : ms < 140 ? "lat2" : ms < 250 ? "lat3" : "lat4"; }
+function progColor(p, a = 1) { // peer completeness: red -> violet -> teal, seeds gold
+  if (p >= 1) return `rgba(255,210,63,${a})`;
+  const s = [[0, [255, 46, 106]], [0.5, [180, 120, 255]], [1, [46, 230, 200]]];
+  let i = p < 0.5 ? 0 : 1; const t = (p - s[i][0]) / (s[i + 1][0] - s[i][0]);
+  const c = s[i][1].map((v, j) => Math.round(v + (s[i + 1][1][j] - v) * t)); return `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+}
+const ENC_TAG = ["<span class='tag plain'>[PLAINTEXT]</span>", "<span class='tag hs'>[ENC-HANDSHAKE]</span>", "<span class='tag enc'>[ENCRYPTED]</span>"];
+
+// ------------------------------------------------------------------ state
+let S = null, seq = -1, boot = null;
+let sel = localStorage.getItem("ss.sel") || "all";
+let view = +(localStorage.getItem("ss.view") || 4); if (!(view >= 1 && view <= 12)) view = 4;
+const peers = new Map();         // key -> display object
+let agg = {};                    // cc -> {n, dl, ul, enc, plain}
+let unlockedCC = new Set();
+let world = null;                // {list, byCC}
+let hits = [];                   // [{x, y, r, key}] for hover/click in canvas views
+const mouse = { x: -1, y: -1, in: false, down: false, dx: 0, dy: 0, moved: 0 };
+let drawerKey = null;
+
+// ------------------------------------------------------------------ world data
+async function loadWorld() {
+  const r = await fetch("/world.json"); const w = await r.json();
+  const list = [];
+  for (const c of w.countries) {
+    const prep = (polys) => { const out = []; for (const poly of polys) for (const ring of poly) {
+      const n = ring.length / 2, v = new Float32Array(n * 3), ll = new Float32Array(ring);
+      for (let j = 0; j < n; j++) { const lo = ring[2 * j] * D, la = ring[2 * j + 1] * D, cl = Math.cos(la); v[3 * j] = cl * Math.cos(lo); v[3 * j + 1] = cl * Math.sin(lo); v[3 * j + 2] = Math.sin(la); }
+      out.push({ v, ll, n }); } return out; };
+    const hi = prep(c.p), lo = prep(c.q);
+    let mnx = 180, mny = 90, mxx = -180, mxy = -90;
+    for (const r of hi) for (let j = 0; j < r.n; j++) { const x = r.ll[2 * j], y = r.ll[2 * j + 1]; if (x < mnx) mnx = x; if (x > mxx) mxx = x; if (y < mny) mny = y; if (y > mxy) mxy = y; }
+    const lv = vec(c.ly, c.lx); let cosr = 1;
+    for (const r of lo) for (let j = 0; j < r.n; j++) { const d = r.v[3 * j] * lv[0] + r.v[3 * j + 1] * lv[1] + r.v[3 * j + 2] * lv[2]; if (d < cosr) cosr = d; }
+    list.push({ c: c.c, n: c.n, nl: c.nl, ct: c.ct, lx: c.lx, ly: c.ly, a: c.a, hi, lo, bb: [mnx, mny, mxx, mxy], lv, rad: Math.acos(clamp(cosr, -1, 1)) });
+  }
+  // tiny territories can share their parent's code (AU): the biggest shape wins, so AU is Australia
+  world = { list, byCC: Object.fromEntries(list.filter((c) => c.c && c.c.length === 2).sort((x, y) => (x.a || 0) - (y.a || 0)).map((c) => [c.c, c])) };
+}
+function vec(lat, lon) { const la = lat * D, lo = lon * D, c = Math.cos(la); return [c * Math.cos(lo), c * Math.sin(lo), Math.sin(la)]; }
+function countryAt(lon, lat) {
+  if (!world) return null;
+  for (const c of world.list) {
+    const b = c.bb; if (lon < b[0] || lon > b[2] || lat < b[1] || lat > b[3]) continue;
+    let inside = false;
+    for (const r of c.hi) { const ll = r.ll; for (let i = 0, j = r.n - 1; i < r.n; j = i++) {
+      const xi = ll[2 * i], yi = ll[2 * i + 1], xj = ll[2 * j], yj = ll[2 * j + 1];
+      if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside; } }
+    if (inside) return c;
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------ sun
+let sun = vec(0, 0), sunLL = { lat: 0, lon: 0 }, sunT = 0;
+function updateSun() {
+  const t = Date.now() / 864e5 + 2440587.5 - 2451545.0;
+  const L = (280.46 + 0.9856474 * t) % 360, g = ((357.528 + 0.9856003 * t) % 360) * D;
+  const lam = (L + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * D, eps = (23.439 - 4e-7 * t) * D;
+  const dec = Math.asin(Math.sin(eps) * Math.sin(lam)), ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam));
+  const gmst = (280.46061837 + 360.98564736629 * t) % 360;
+  let lon = ra / D - gmst; lon = ((lon + 540) % 360) - 180;
+  sunLL = { lat: dec / D, lon }; sun = vec(sunLL.lat, lon); sunT = Date.now();
+}
+
+// ------------------------------------------------------------------ shared focus: one filter + one highlighted peer, honoured by every view
+let FX = (() => { try { return JSON.parse(sessionStorage.getItem("ss.fx")) || []; } catch (e) { return []; } })();
+let focusIP = null, pinIP = null, pinT = null, aggAll = {}, fbarKey = "";
+const isFoc = (ip) => !!ip && (ip === focusIP || ip === pinIP);
+function pin(ip, ms = 6000) { pinIP = ip; clearTimeout(pinT); pinT = setTimeout(() => { pinIP = null; }, ms); }
+const ipInfo = new Map();   // ip -> last peer data seen (kept after a disconnect so old log lines still filter)
+const DIST_BINS = { "<500 km": [0, 500], "500–2k km": [500, 2000], "2k–5k km": [2000, 5000], "5k–10k km": [5000, 10000], ">10k km": [10000, 1e9] };
+const FLAG_F = { enc: (p) => p.enc > 0, plain: (p) => !p.enc, rc4: (p) => p.enc === 2, hs: (p) => p.enc === 1, vpn: (p) => p.prx, dc: (p) => p.dc, mob: (p) => p.mob,
+  utp: (p) => p.utp, tcp: (p) => !p.utp, in: (p) => (p.fl || "").includes("I"), out: (p) => !(p.fl || "").includes("I"), v6: (p) => (p.ip || "").includes(":"), v4: (p) => !(p.ip || "").includes(":"),
+  seed: (p) => p.pg >= 1, leech: (p) => p.pg < 1, flagged: (p) => !!p.bad, active: (p) => rate(p) > 0 };
+const FLAG_LABEL = { enc: "ENCRYPTED", plain: "PLAINTEXT", rc4: "RC4", hs: "HANDSHAKE ONLY", vpn: "VPN / PROXY", dc: "DATACENTER", mob: "MOBILE", utp: "µTP", tcp: "TCP",
+  in: "INBOUND", out: "OUTBOUND", v6: "IPv6", v4: "IPv4", seed: "SEEDS", leech: "LEECHERS", flagged: "FLAGGED", active: "ACTIVE" };
+const FLAG_GROUP = { enc: "e", plain: "e", rc4: "e", hs: "e", in: "d", out: "d", utp: "t", tcp: "t", v4: "v", v6: "v", seed: "s", leech: "s", vpn: "n", dc: "n", mob: "n" };
+function fMatch1(p, [f, v]) {
+  switch (f) {
+    case "flag": return FLAG_F[v] ? !!FLAG_F[v](p) : true;
+    case "cc": return p.cc === v; case "co": return (p.co || p.cc || "?") === v;
+    case "cl": return p.cl === v; case "asn": return p.asn === v; case "isp": return p.isp === v; case "os": return p.os === v;
+    case "port": return String(p.port) === String(v); case "src": return p.src === v; case "ip": return p.ip === v;
+    case "dist": { const b = DIST_BINS[v]; return !!b && p.dist != null && p.dist >= b[0] && p.dist < b[1]; }
+  }
+  return true;
+}
+const fOn = () => FX.length > 0;
+function fMatch(p) { return !!p && FX.every((x) => fMatch1(p, x)); }
+function fLabel([f, v]) {
+  if (f === "flag") return FLAG_LABEL[v] || v;
+  if (f === "cc") { const c = world && world.byCC[v]; return c ? c.nl.toUpperCase() : v; }
+  return ({ port: "PORT ", src: "VIA ", dist: "" }[f] || "") + String(v).toUpperCase();
+}
+const sameField = (a, b) => a[0] === b[0] && (a[0] !== "flag" || a[1] === b[1] || (FLAG_GROUP[a[1]] && FLAG_GROUP[a[1]] === FLAG_GROUP[b[1]]));
+function setFX(list, go) {
+  if (list.length === 1 && FX.some((y) => y[0] === list[0][0] && y[1] === list[0][1])) FX = FX.filter((y) => !(y[0] === list[0][0] && y[1] === list[0][1]));   // click again = remove
+  else for (const x of list) { FX = FX.filter((y) => !sameField(y, x)); FX.push(x); }
+  fChanged(); if (go && go !== view) setView(go);
+}
+function dropFX(i) { if (i == null) FX = []; else FX.splice(i, 1); fChanged(); }
+function fChanged() {
+  sessionStorage.setItem("ss.fx", JSON.stringify(FX));
+  if (S) { syncPeers(); renderFbar(); if (view === 5) renderPeersView(); }
+  filterLog();
+}
+// attribute helper: data-fx = filters to apply on click, data-go = view to jump to (0 = stay)
+const FXA = (list, go = 5) => ` data-fx="${esc(JSON.stringify(list))}"${go ? ` data-go="${go}"` : ""}`;
+function renderFbar() {
+  const el = $("fbar"); el.classList.toggle("on", fOn());
+  if (!fOn()) { el.innerHTML = ""; fbarKey = ""; return; }
+  const n = S ? S.peers.filter(fMatch).length : 0, key = JSON.stringify(FX);
+  if (key === fbarKey && $("fCount")) { $("fCount").textContent = `${n} of ${S ? S.peers.length : 0} peers`; return; }
+  fbarKey = key;
+  el.innerHTML = `<span class="lbl">◉ FOCUS</span>${FX.map((x, i) => `<span class="fchip" title="${esc(fLabel(x))}">${esc(fLabel(x))}<button data-fdrop="${i}" title="Remove this filter">✕</button></span>`).join("")}<span id="fCount">${n} of ${S ? S.peers.length : 0} peers</span><span class="l-d" style="font-size:10.5px">· every view shows only these · hover a peer anywhere to find it everywhere</span><button class="fclear" data-fdrop="all" title="Show everything again (Esc)" style="margin-left:auto">✕ CLEAR (Esc)</button>`;
+}
+function setFocus(ip) {
+  if (focusIP === ip) return; focusIP = ip;
+  document.querySelectorAll(".hl").forEach((x) => x.classList.remove("hl"));
+  if (ip) document.querySelectorAll(`[data-ip="${CSS.escape(ip)}"]`).forEach((x) => x.classList.add("hl"));
+}
+function flyToCC(cc) { const c = world && world.byCC[cc]; if (!c) return; setView(4); flyTo(c.lx, c.ly, Math.max(G.zoom, clamp(9 / Math.sqrt(c.a + 4), 1.3, 6))); }
+function flyToLL(lat, lon, ip) { setView(4); closeModal(); flyTo(lon, lat, Math.max(G.zoom, 3)); if (ip) pin(ip, 7000); }
+document.addEventListener("click", (e) => {
+  const d = e.target.closest && e.target.closest("[data-fdrop]"); if (d) { e.stopPropagation(); dropFX(d.dataset.fdrop === "all" ? null : +d.dataset.fdrop); return; }
+  const x = e.target.closest && e.target.closest("[data-fx]");
+  if (x) { e.stopPropagation(); e.preventDefault(); let list; try { list = JSON.parse(x.dataset.fx); } catch (er) { return; } hideTip(); setFX(list, x.dataset.go ? +x.dataset.go : 0); return; }
+  const f = e.target.closest && e.target.closest("[data-fly]");
+  if (f) { e.stopPropagation(); const [la, lo] = f.dataset.fly.split(",").map(Number); flyToLL(la, lo, f.dataset.ip); return; }
+  const fc = e.target.closest && e.target.closest("[data-flycc]"); if (fc) { e.stopPropagation(); closeModal(); flyToCC(fc.dataset.flycc); return; }
+  const ci = e.target.closest && e.target.closest("[data-conn-ip]");
+  if (ci) { e.stopPropagation(); const p = S && S.peers.find((q) => q.ip === ci.dataset.connIp);
+    if (p) { closeModal(); openPeer(p.h, p.k); } else { ci.textContent = ci.dataset.connIp + " · not connected right now"; } return; }
+}, true);
+document.addEventListener("mouseover", (e) => {
+  const t = e.target.closest && e.target.closest("#log [data-ip], #pBody [data-ip], .threat[data-ip]");
+  if (t) setFocus(t.dataset.ip); else if (e.target !== cv && focusIP && !e.target.closest("[data-fly]")) setFocus(null);
+});
+
+// ------------------------------------------------------------------ polling
+async function poll() {
+  let s;
+  try {
+    const r = await fetch(`/api/state?sel=${encodeURIComponent(sel)}&since=${seq}`, { cache: "no-store" });
+    s = await r.json();
+  } catch (e) {
+    setOffline("The SwarmScope server isn't answering. Start it again with:  python swarmscope.py");
+    return;
+  }
+  if (boot !== null && s.boot !== boot) { seq = -1; evSeen = 0; firstLoad = true; $("log").innerHTML = ""; boot = s.boot; return poll(); }
+  boot = s.boot; S = s; seq = s.seq; sel = s.sel;
+  syncPeers(); addEvents(s.events || []); renderHeader(); renderFbar();
+  unlockedCC = new Set(s.ach.cc || []);
+  if (view === 5) renderPeersView(); else if (view <= 4) renderRail();
+  $("err").classList.toggle("on", !s.ok);
+  if (!s.ok) $("errMsg").textContent = s.error || "unknown error";
+  if (window.plusErr) plusErr(s);
+}
+function setOffline(msg) {
+  $("pill").className = "err"; $("pill").textContent = "offline";
+  $("err").classList.add("on"); $("errMsg").textContent = msg;
+}
+function syncPeers() {
+  const seen = new Set(); agg = {}; aggAll = {};
+  for (const p of S.peers) {
+    const key = p.h + "|" + p.k; seen.add(key);
+    let o = peers.get(key);
+    if (!o) { o = { key, seed: hash01(p.k), phIn: [], phOut: [], hit: 0, born: performance.now(), sx: null, sy: null }; peers.set(key, o); }
+    o.p = p; o.dead = 0; o.dim = fOn() && !fMatch(p);
+    ipInfo.set(p.ip, p);
+    if (p.cc) { aggAll[p.cc] = (aggAll[p.cc] || 0) + 1;
+      if (!o.dim) { const a = agg[p.cc] || (agg[p.cc] = { n: 0, dl: 0, ul: 0, enc: 0, plain: 0 }); a.n++; a.dl += p.dl; a.ul += p.ul; if (p.enc) a.enc++; else a.plain++; } }
+  }
+  if (ipInfo.size > 6000) for (const k of [...ipInfo.keys()].slice(0, 2000)) ipInfo.delete(k);
+  for (const [k, o] of peers) if (!seen.has(k)) { if (!o.dead) o.dead = performance.now(); else if (performance.now() - o.dead > 900) peers.delete(k); }
+}
+
+// ------------------------------------------------------------------ hover help
+const GL = {
+  ALL: ["All connections", "No filter."],
+  ENC: ["Encrypted", "The peer uses BitTorrent protocol encryption (full RC4 stream or encrypted handshake). It hides what the traffic is from your ISP. It does NOT hide your IP from the peer."],
+  RC4: ["Encrypted: full stream (RC4)", "Every byte of this connection is RC4-encrypted after the handshake."],
+  HS: ["Encrypted handshake only", "Only the handshake was encrypted; the data after it is plaintext. Enough to dodge simple ISP throttling, not much else."],
+  PLAIN: ["Plaintext", "Unencrypted. Your ISP (or anyone on the path) can see it's BitTorrent and which torrent it is."],
+  VPN: ["VPN / proxy", "The peer's IP belongs to a VPN or proxy provider, so its real location is hidden."],
+  DC: ["Datacenter", "The peer's IP belongs to a hosting / server company. Usually a seedbox: a rented server that seeds 24/7."],
+  MOB: ["Mobile network", "The peer is on a cellular carrier (phone or mobile hotspot)."],
+  UTP: ["µTP (Micro Transport Protocol)", "BitTorrent over UDP. It backs off automatically when your line is busy so it doesn't lag your other traffic."],
+  TCP: ["TCP", "Classic BitTorrent over a TCP connection."],
+  IN: ["Inbound", "They connected to you. That only works when your listening port is reachable."],
+  OUT: ["Outbound", "You connected to them."],
+  ACTIVE: ["Active", "Data is moving right now, in either direction."],
+  DHT: ["DHT", "Found through the Distributed Hash Table: a tracker-less phone book that every client shares."],
+  PEX: ["PeX (peer exchange)", "Another peer told you about this one."],
+  LSD: ["LSD (local service discovery)", "Found on your own local network by multicast."],
+  tracker: ["Tracker", "Handed to you by a tracker server when qBittorrent announced the torrent."],
+  incoming: ["Incoming", "They found you and connected in (inbound)."],
+  SEED: ["Seed", "Has 100% of the torrent and only uploads."],
+  IPV6: ["IPv6", "Connected over the newer IPv6 protocol."],
+  FLAGGED: ["Flagged", "Known leech or offline-downloader client (Xunlei/Thunder, QQ, Baidu…), or shadow-banned by qBittorrent. They download and rarely upload."],
+  KS: ["Kill switch", "When armed, SwarmScope stops every running torrent if your VPN drops, and restarts them once it has been back for 15 s. Click to open the Security tab."],
+  INBOUND: ["Inbound connections", "Peers that connected to you."], OUTBOUND: ["Outbound connections", "Peers you connected to."],
+  "VPN/PROXY": ["Peers on VPN / proxy", "Connected peers whose IP belongs to a VPN or proxy provider."],
+  DATACENTER: ["Peers in datacenters", "Connected peers on hosting networks: mostly seedboxes."],
+  MOBILE: ["Peers on mobile networks", "Connected peers on cellular carriers."],
+  "c-IP": ["IP : PORT", "The peer's address and listening port."], "c-HOST": ["Host (reverse DNS)", "The name the peer's ISP gives that IP. Often shows the ISP and city. This is NOT their computer's name."],
+  "c-LOCATION": ["Location", "Country code and city, from the IP address (ip-api.com). City is approximate; VPN peers show the VPN server."],
+  "c-NETWORK": ["Network", "The ISP or company that owns the IP. Hover a cell for its ASN. Badges: VPN, DC (datacenter), MOB (mobile)."],
+  "c-CLIENT": ["Client", "The torrent program and version the peer reports."], "c-LINK": ["Link", "Transport (TCP or µTP), direction (IN = they connected to you, OUT = you to them) and how you found them."],
+  "c-ENC": ["Encryption", "RC4 = full stream encrypted · HS = handshake only · PLAIN = no encryption."], "c-PING": ["Ping", "Round-trip time measured by SwarmScope (ICMP, or TCP connect when ICMP is blocked)."],
+  "c-DIST": ["Distance", "Great-circle distance from your --home location to the peer's city."], "c-DL": ["Download speed", "What this peer is sending you right now."],
+  "c-UL": ["Upload speed", "What you're sending this peer right now."], "c-HAS": ["Has", "How much of the torrent the peer already has. 100% = seed."], "c-THREAT": ["Threat score", "0–100 from Peer Guard: leech or fake client, fake seed, watcher pattern, blocklist, crawler list, repeated connections. 60+ is red. Open the peer for the reasons."], "c-UP": ["Connected for", "How long this connection has been open."],
+};
+let tipEl = null;
+const T = (key) => ` data-tip="${esc(key)}"`;                          // glossary key
+const TT = (title, body) => ` data-tip="${esc(title + "\u001f" + (body || ""))}"`; // free text
+function tipContent(k) {
+  if (GL[k]) return `<div class="h">${esc(GL[k][0])}</div><div>${esc(GL[k][1])}</div>`;
+  const [a, b] = k.split("\u001f");
+  return b ? `<div class="h">${esc(a)}</div><div>${esc(b).replace(/\n/g, "<br>")}</div>` : `<div>${esc(a)}</div>`;
+}
+document.addEventListener("mouseover", (e) => {
+  const el = e.target.closest && e.target.closest("[data-tip]");
+  if (!el) { if (tipEl) { tipEl = null; hideTip(); } return; }
+  if (el === tipEl) return;
+  tipEl = el; showTip(e.clientX, e.clientY, tipContent(el.dataset.tip));
+});
+document.addEventListener("mousemove", (e) => { if (tipEl) moveTip(e.clientX, e.clientY); });
+
+// ------------------------------------------------------------------ header
+function renderHeader() {
+  const t = S.transfer || {};
+  $("pill").className = (S.ok ? "" : "err") || (S.demo ? "demo" : "");
+  $("pill").textContent = !S.ok ? "no signal" : S.demo ? "demo swarm" : "live";
+  $("hDn").textContent = fmtR(t.dl); $("hUp").textContent = fmtR(t.ul);
+  $("hPeers").textContent = fmtN(S.peers.length); $("hDht").textContent = fmtN(t.dht);
+  const tr = S.torrents.find((x) => x.h === S.sel);
+  $("torBtn").textContent = tr ? `${tr.name} — ${(tr.pg * 100).toFixed(1)}% · ↓${fmtR(tr.dl)} · ↑${fmtR(tr.ul)}  ▾`
+    : `★ ALL ACTIVE TORRENTS — ${S.torrents.length} torrents · ${S.peers.length} peers · ↓${fmtR(t.dl)} · ↑${fmtR(t.ul)}  ▾`;
+  if ($("torMenu").classList.contains("open")) renderTorMenu();
+  const ks = S.ks || {}, kp = $("ksPill");
+  kp.className = ks.tripped ? "trip" : ks.armed ? "armed" : "";
+  kp.textContent = ks.tripped ? "⚠ KILL SWITCH TRIPPED" : ks.armed ? "⛨ KILL SWITCH ON" : "KILL SWITCH OFF";
+}
+function renderTorMenu() {
+  const t = S.transfer || {};
+  let h = `<div class="tm ${S.sel === "all" ? "sel" : ""}" data-h="all"><div class="n">★ ALL ACTIVE TORRENTS</div><div class="m"><span>${S.torrents.length} torrents</span><span class="dn">↓${fmtR(t.dl)}</span><span class="up">↑${fmtR(t.ul)}</span></div></div>`;
+  for (const x of S.torrents) h += `<div class="tm ${x.h === S.sel ? "sel" : ""}" data-h="${esc(x.h)}"><div class="n">${esc(x.name)}</div>
+    <div class="m"><span>${(x.pg * 100).toFixed(1)}% · ${fmtB(x.size)}</span><span class="dn">↓${fmtR(x.dl)}</span><span class="up">↑${fmtR(x.ul)}</span><span>${x.peers} peers</span><span>${esc(x.state || "")}</span></div>
+    <div class="bar"><i style="width:${(x.pg * 100).toFixed(1)}%;background:${x.pg >= 1 ? "var(--yellow)" : "var(--g)"}"></i></div></div>`;
+  $("torMenu").innerHTML = h;
+}
+$("torBtn").onclick = (e) => { e.stopPropagation(); const m = $("torMenu"); m.classList.toggle("open"); if (m.classList.contains("open") && S) renderTorMenu(); };
+$("torMenu").onclick = (e) => { const el = e.target.closest(".tm"); if (!el) return; sel = el.dataset.h; localStorage.setItem("ss.sel", sel); $("torMenu").classList.remove("open"); peers.clear(); poll(); };
+document.addEventListener("click", (e) => { if (!e.target.closest("#torMenu") && e.target !== $("torBtn")) $("torMenu").classList.remove("open"); });
+$("ksPill").onclick = () => setView(6);
+
+function renderLegend() {
+  const L = { 1: "radar: angle = compass bearing from you · distance = log km · sweep lights up blips",
+    2: "flat map · drag to pan · scroll to zoom · click a country to focus on its peers",
+    3: "swarm: closer to centre = faster · colour = how much of the file they have",
+    4: "drag to rotate · scroll to zoom · 0 resets · click a country to focus on its peers · click a peer for details" }[view] || "";
+  $("legend").innerHTML = view <= 4 ? `<div><i style="background:#bff"></i>sending to you<i style="background:#ffc46b"></i>you're sending<i style="background:#ff4fd8"></i>peer<i style="background:none;border:2px solid var(--g)"></i>encrypted<i style="background:none;border:2px solid var(--pink)"></i>plaintext</div><div>${L}</div>` : "";
+}
+
+// ------------------------------------------------------------------ live wire (also printed in the console window)
+let filter = "all", paused = false, lineCount = 0, recentEv = [], evSeen = 0, firstLoad = true;
+const KIND_F = { conn: "conn", disc: "conn", ping: "ping", rdns: "dns", region: "ach", ach: "ach", chal: "ach", ks: "sec", ban: "sec", err: "sec" };
+function line(e) {
+  const t = `<span class="l-t">${fmtT(e.t)}</span>`, dk = e.key ? ` data-h="${esc(e.h)}" data-k="${esc(e.key)}"` : "";
+  const loc = (city, cc) => (city ? esc(city) + ", " : "") + esc(cc || "??");
+  switch (e.k) {
+    case "conn": return `${t}<span class="l-g">[+]</span> <span class="l-ip"${dk}>${esc(e.ip)}:${e.port}</span> <span class="l-w">${loc(e.city, e.cc)}</span>`;
+    case "disc": return `${t}<span class="l-p">[-]</span> <span class="l-ip"${dk}>${esc(e.ip)}</span> closed`;
+    case "ping": return `${t}<span class="l-pu">ping</span> <span class="l-ip"${dk}>${esc(e.ip)}</span> ${e.rtt == null ? `<span class="l-p">timeout</span>` : `<span class="${latCls(e.rtt)}">${(+e.rtt).toFixed(1)} ms</span>`}`;
+    case "rdns": return `${t}<span class="l-c">rdns</span> <span class="l-ip">${esc(e.ip)}</span> → <span class="l-w">${esc(e.host)}</span>`;
+    case "region": return `${t}<span class="l-y lgo" data-gocc="${esc(e.cc || (e.conn && e.conn.cc) || "")}" title="Fly to ${esc(e.name)} on the globe">region unlocked » ${esc(e.name)} #${e.n}</span>`;
+    case "chal": return `${t}<span class="l-y lgo" data-goach="" title="Open the weekly challenges">◆ weekly challenge complete » ${esc(e.name)} · +${e.pts} pts</span>`;
+    case "ach": return `${t}<span class="lgo" data-goach="${esc(e.id)}" title="Open this achievement's details"><span class="l-y">★ achievement unlocked » ${esc(e.name)} · ${esc(e.tier_name || "")}</span> <span class="l-d">— ${esc(e.desc)}</span></span>`;
+    case "torrent": return `${t}<span class="l-c">torrent</span> <span class="l-w">${esc(e.name)}</span> <span class="l-g">${esc(e.msg)}</span>`;
+    case "ks": return `${t}<span class="${e.level === "alert" ? "l-p" : e.level === "ok" ? "l-g" : "l-y"}">[KILL SWITCH] ${esc(e.msg)}</span>`;
+    case "ban": return `${t}<span class="l-p">[BAN]</span> <span class="l-w">${esc(e.ip)}</span>`;
+    case "err": return `${t}<span class="l-p">error ${esc(e.msg)}</span>`;
+    default: return `${t}<span class="l-d">${esc(e.msg)}</span>`;
+  }
+}
+function addEvents(evs) {
+  evs = evs.filter((e) => e.s > evSeen);
+  const first = firstLoad; firstLoad = false;
+  if (!evs.length) return;
+  evSeen = Math.max(evSeen, ...evs.map((e) => e.s));
+  const log = $("log"), atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 30, nowS = Date.now() / 1000;
+  let html = "";
+  for (const e of evs) {
+    recentEv.push(e.t);
+    if (e.k === "ach") { lastAch.unshift(e); if (lastAch.length > 3) lastAch.length = 3; }
+    const f = KIND_F[e.k] || "sys";
+    const ip = e.ip || (e.conn && e.conn.ip) || "";
+    if (e.k === "conn" && ip && !ipInfo.has(ip)) ipInfo.set(ip, { ip, cc: e.cc, co: e.co, city: e.city, cl: e.cl, enc: e.enc, utp: e.utp, fl: e.inc ? "I" : "", prx: e.prx, dc: e.dc, src: e.src, port: e.port });
+    const vis = (filter === "all" || filter === f) && (!fOn() || (ip && fMatch(ipInfo.get(ip))));
+    html += `<div data-f="${f}"${ip ? ` data-ip="${esc(ip)}"` : ""}${vis ? "" : ' style="display:none"'}>${line(e)}</div>`;
+    if (!first && nowS - e.t < 120 && ["ach", "region", "chal", "ks", "ban", "err"].includes(e.k) || (!first && e.k === "torrent" && /complete/.test(e.msg || ""))) toast(e);
+  }
+  log.insertAdjacentHTML("beforeend", html);
+  lineCount += evs.length;
+  while (log.childElementCount > 1500) log.firstElementChild.remove();
+  if (!paused && (atBottom || first)) log.scrollTop = log.scrollHeight;
+  recentEv = recentEv.filter((t) => nowS - t < 60);
+  if (evs.some((e) => e.k === "ach" || e.k === "region") && view === 7) loadAch();
+}
+document.querySelectorAll("#term .chip[data-f]").forEach((b) => b.onclick = () => {
+  filter = b.dataset.f; document.querySelectorAll("#term .chip[data-f]").forEach((x) => x.classList.toggle("on", x === b));
+  filterLog();
+});
+function filterLog() {
+  for (const d of $("log").children) d.style.display = (filter === "all" || d.dataset.f === filter) && (!fOn() || (d.dataset.ip && fMatch(ipInfo.get(d.dataset.ip)))) ? "" : "none";
+  $("log").scrollTop = $("log").scrollHeight;
+}
+$("pauseBtn").onclick = () => { paused = !paused; $("pauseBtn").classList.toggle("on", paused); if (!paused) $("log").scrollTop = $("log").scrollHeight; };
+$("log").addEventListener("click", (e) => {
+  const a = e.target.closest("[data-goach]"); if (a) { if (a.dataset.goach) openAch(a.dataset.goach); else setView(7); return; }
+  const r = e.target.closest("[data-gocc]"); if (r) { if (r.dataset.gocc) flyToCC(r.dataset.gocc); else setView(4); return; }
+  const el = e.target.closest("[data-k]"); if (el) openPeer(el.dataset.h, el.dataset.k); });
+// terminal: shown or hidden, remembered between visits
+function applyTerm(on) {
+  $("work").classList.toggle("noterm", !on);
+  $("lwBtn").dataset.m = on ? "on" : "off";
+  $("lwBtn").setAttribute("data-tip", (on ? "Terminal: shown" : "Terminal: hidden") + "\u001f" + "Click (or press T) to " + (on ? "hide" : "show") + " the live connection log.");
+  $("lwTog").classList.toggle("on", on);
+  localStorage.setItem("ss.term", on ? "1" : "0");
+  if (on) $("log").scrollTop = $("log").scrollHeight;
+}
+function toggleTerm() { applyTerm($("work").classList.contains("noterm")); }
+for (const id of ["lwBtn", "lwTog"]) $(id).onclick = () => toggleTerm();
+new ResizeObserver(() => $("term").classList.toggle("narrow", $("term").offsetWidth < 380)).observe($("term"));
+applyTerm(localStorage.getItem("ss.term") !== "0");
+(() => { const tw = +localStorage.getItem("ss.termw"); if (tw) document.documentElement.style.setProperty("--termw", tw + "px"); })();
+$("termGrip").onmousedown = (e) => { e.preventDefault(); const g = $("termGrip"), x0 = e.clientX, w0 = $("term").offsetWidth; g.classList.add("drag");
+  const mv = (ev) => document.documentElement.style.setProperty("--termw", clamp(w0 + ev.clientX - x0, 260, innerWidth * 0.6) + "px");
+  const up = () => { g.classList.remove("drag"); removeEventListener("mousemove", mv); removeEventListener("mouseup", up); localStorage.setItem("ss.termw", $("term").offsetWidth); };
+  addEventListener("mousemove", mv); addEventListener("mouseup", up); };
+$("termGrip").ondblclick = () => { document.documentElement.style.removeProperty("--termw"); localStorage.removeItem("ss.termw"); };
+let toastQ = [], toastBusy = false;
+let achMute = localStorage.getItem("ss.achmute") === "1";
+function renderBell() {
+  const b = $("bellBtn");
+  b.classList.toggle("mute", achMute);
+  b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>${achMute ? '<path d="M3 3l18 18"/>' : ""}</svg>`;
+  b.setAttribute("data-tip", (achMute ? "Achievement pop-ups: muted" : "Achievement pop-ups: on") + "\u001f" + (achMute ? "Click to show achievement and region pop-ups again. They still show in the terminal and the Achievements tab." : "Click to silence achievement and region pop-ups. They'll still show in the terminal and the Achievements tab."));
+}
+$("bellBtn").onclick = () => {
+  achMute = !achMute; localStorage.setItem("ss.achmute", achMute ? "1" : "0"); renderBell();
+  if (achMute) { toastQ = toastQ.filter((e) => e.k !== "ach" && e.k !== "region"); if (toastCur && (toastCur.k === "ach" || toastCur.k === "region") && toastHide) toastHide(); }
+};
+renderBell();
+// one pop-up at a time: 5 s on screen, fade out, 2 s gap, then the next one
+const TOAST_SHOW = 5000, TOAST_FADE = 700, TOAST_GAP = 2000;
+let toastHide = null, toastCur = null;
+function toast(e) {
+  if (achMute && (e.k === "ach" || e.k === "region" || e.k === "chal")) return;
+  if (e.k === "ks" || e.k === "err") toastQ.unshift(e); else toastQ.push(e);    // safety alerts jump the line
+  if (toastQ.length > 8) toastQ.length = 8;
+  if (!toastBusy) nextToast();
+}
+function nextToast() {
+  const e = toastQ.shift(); if (!e) { toastBusy = false; return; }
+  toastBusy = true;
+  if (window.ssSound && !(achMute && (e.k === "ach" || e.k === "region" || e.k === "chal"))) ssSound(e);
+  const d = document.createElement("div"); d.className = "toast"; d.dataset.k = e.k;
+  if (e.k === "region") d.innerHTML = `<div class="a">REGION UNLOCKED #${e.n}</div><div class="n">${esc(e.name)}</div><div class="d">via ${esc(e.conn && e.conn.ip)} ${e.conn && e.conn.city ? "· " + esc(e.conn.city) : ""} · ${fmtT(e.t)}</div>`;
+  else if (e.k === "ach") d.innerHTML = `<div class="a">ACHIEVEMENT UNLOCKED · ${esc(String(e.tier_name || "").toUpperCase())}</div><div class="n" style="display:flex;gap:8px;align-items:center">${emblem(e.level != null ? e.level : 0, 22)}${esc(e.name)}</div><div class="d">${esc(e.desc)}</div>`;
+  else if (e.k === "ks") { d.className = "toast " + (e.level === "alert" ? "red" : "green"); d.innerHTML = `<div class="a">KILL SWITCH</div><div class="d" style="color:var(--white)">${esc(e.msg)}</div>`; }
+  else if (e.k === "ban") { d.className = "toast red"; d.innerHTML = `<div class="a">PEER BANNED</div><div class="n">${esc(e.ip)}</div><div class="d">${esc(e.cl || "")} · ${esc(e.reason || "")}</div>`; }
+  else if (e.k === "err") { d.className = "toast red"; d.innerHTML = `<div class="a">ERROR</div><div class="d">${esc(e.msg)}</div>`; }
+  else if (e.k === "chal") d.innerHTML = `<div class="a">WEEKLY CHALLENGE COMPLETE · +${e.pts} PTS</div><div class="n">${esc(e.name)}</div>`;
+  else if (e.k === "note") { d.className = "toast cyan"; d.innerHTML = `<div class="a">${esc(e.title)}</div><div class="d" style="color:var(--white)">${esc(e.msg)}</div>`; }
+  else { d.className = "toast cyan"; d.innerHTML = `<div class="a">TORRENT</div><div class="n">${esc(e.name)}</div><div class="d">${esc(e.msg)}</div>`; }
+  let gone = false, hideT;
+  const hide = () => { if (gone) return; gone = true; clearTimeout(hideT); d.classList.add("fade");
+    setTimeout(() => { d.remove(); setTimeout(nextToast, TOAST_GAP); }, TOAST_FADE); };
+  toastHide = hide; toastCur = e;
+  // countdown pauses while the mouse is on it, and stops for good once it's expanded
+  let left = TOAST_SHOW, startedAt = Date.now(), open = false;
+  const pause = () => { clearTimeout(hideT); left -= Date.now() - startedAt; d.classList.add("hold"); };
+  const resume = () => { if (open || gone) return; startedAt = Date.now(); d.classList.remove("hold"); hideT = setTimeout(hide, Math.max(1200, left)); };
+  d.onmouseenter = pause; d.onmouseleave = resume;
+  d.onclick = (ev) => {
+    const b = ev.target.closest("[data-ta]");
+    if (b) { ev.stopPropagation(); const a = b.dataset.ta; hide();
+      if (a === "tiers") openAch(e.id); else if (a === "globe" && e.conn) flyToLL(e.conn.lat, e.conn.lon, e.conn.ip); return; }
+    hide();
+    if (e.k === "ach") openAch(e.id);
+    else if (e.k === "chal") setView(7);
+    else if (e.k === "region") flyToCC(e.cc || (e.conn && e.conn.cc));
+    else if (e.k === "ks") setView(6); else if (e.k === "ban") setView(6); };
+  d.title = e.k === "ach" ? "Click for this achievement's details" : e.k === "region" ? "Click to fly there on the globe" : "Click to open";
+  d.insertAdjacentHTML("beforeend", '<div class="tbar"></div>');
+  $("toasts").replaceChildren(d);
+  hideT = setTimeout(hide, TOAST_SHOW);
+}
+// ------------------------------------------------------------------ views / tabs
+let wmode = +(localStorage.getItem("ss.wmode") || 4); if (!(wmode >= 1 && wmode <= 4)) wmode = 4;
+function setView(v) {
+  view = v; localStorage.setItem("ss.view", v);
+  if (v <= 4) { wmode = v; localStorage.setItem("ss.wmode", v); }
+  document.querySelectorAll(".tab[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === "w" ? v <= 4 : +b.dataset.v === v));
+  $("view").classList.toggle("world", v <= 4);
+  document.querySelectorAll("#wmodes [data-wm]").forEach((b) => b.classList.toggle("on", +b.dataset.wm === v));
+  if (v <= 4) renderRail();
+  for (const n of [5, 6, 7, 8, 9, 10, 11, 12]) $("v" + n).classList.toggle("on", v === n);
+  $("cv").style.display = v <= 4 ? "" : "none";
+  $("cv").className = v === 4 || v === 2 ? "grab" : "cross";
+  tipEl = null; hideTip(); renderLegend();
+  if (S && v === 5) renderPeersView();
+  if (v === 6) loadSec(); if (v === 7) loadAch(); if (v === 8) loadNerds();
+  if (window.plusView) plusView(v);
+}
+document.querySelectorAll(".tab[data-v]").forEach((b) => b.onclick = () => setView(b.dataset.v === "w" ? wmode : +b.dataset.v));
+document.querySelectorAll("#wmodes [data-wm]").forEach((b) => b.onclick = () => setView(+b.dataset.wm));
+function toggleRail() { $("view").classList.toggle("norail"); $("railBtn").classList.toggle("on", !$("view").classList.contains("norail")); localStorage.setItem("ss.rail", $("view").classList.contains("norail") ? "0" : "1"); renderRail(); }
+$("railBtn").onclick = toggleRail;
+if (localStorage.getItem("ss.rail") === "0") $("view").classList.add("norail"); else $("railBtn").classList.add("on");
+$("rail").addEventListener("click", (e) => {
+  const g = e.target.closest("[data-goview]"); const a = e.target.closest("[data-achid]");
+  if (a) { openAch(a.dataset.achid); return; } if (g) setView(+g.dataset.goview);
+});
+function openAch(id) { setView(7); achOpen = id; const open = () => { if (achData) { renderAchModal(); $("modal").classList.add("on"); } else setTimeout(open, 200); }; open(); }
+let lastAch = [];
+function renderRail() {
+  if (!S || view > 4 || $("view").classList.contains("norail")) return;
+  const s = S.sec || {}, a = s.audit || {}, ks = S.ks || {}, n = S.peers.length, tr = S.transfer || {};
+  const enc = S.peers.filter((p) => p.enc).length, ep = n ? enc / n : 0, bad = S.peers.filter((p) => p.bad).length;
+  const top = Object.entries(aggAll).sort((x, y) => y[1] - x[1]).slice(0, 6);
+  const cls = {}; for (const p of S.peers) if (p.cl) cls[p.cl] = (cls[p.cl] || 0) + 1;
+  const topCl = Object.entries(cls).sort((x, y) => y[1] - x[1]).slice(0, 5);
+  const r = (S.ach && S.ach.rank) || { level: 1, name: "—", points: 0, floor: 0 }, rp = r.next_at ? (r.points - r.floor) / (r.next_at - r.floor) : 1;
+  const row = (label, v, max, fx) => `<div class="rr"${fx}${TT(label, v + " peer" + (v === 1 ? "" : "s") + "\n\nClick: focus every view on them")}><span class="l">${esc(label)}</span><span class="t"><i style="width:${v / max * 100}%"></i></span><span class="v">${v}</span></div>`;
+  $("rail").innerHTML = `
+   <div class="rc" data-goview="6"><div class="rh">SECURITY<span>open ›</span></div>
+     <div class="rgrade"><b style="color:${GRADE_COL[a.grade] || "var(--dim)"}">${a.grade || "–"}</b><div>
+       <div>${s.known ? (s.protected ? "<span class='l-g'>⛨ shielded by VPN</span>" : "<span class='l-p'>⚠ exposed: home IP</span>") : "<span class='l-d'>shield unknown</span>"}</div>
+       <div class="l-d">${a.score != null ? a.score + "/100 · " : ""}kill switch ${ks.tripped ? "<span class='l-p'>TRIPPED</span>" : ks.armed ? "<span class='l-g'>ON</span>" : "<span class='l-y'>OFF</span>"}</div></div></div></div>
+   <div class="rc"><div class="rh">TRAFFIC<span>last 3 min</span></div><div class="rtr"><span class="dn">↓ ${fmtR(tr.dl)}</span><span class="up">↑ ${fmtR(tr.ul)}</span></div><canvas id="railSpark" class="spark" style="height:40px;margin-top:4px"></canvas></div>
+   <div class="rc"${n - enc ? FXA([["flag", "plain"]], 0) : ""}${TT("Encryption", "Click: show only the plaintext peers in every view")}><div class="rh">ENCRYPTION<span>${n} peers</span></div>
+     <div class="renc"><b>${Math.round(ep * 100)}%</b><span class="l-d">encrypted · <span class="l-p">${n - enc} plaintext</span></span></div><div class="ebar"><i style="width:${ep * 100}%"></i></div></div>
+   ${bad ? `<div class="rc bad"${FXA([["flag", "flagged"]], 0)}><div class="rh" style="color:var(--pink)">THREATS<span>click to focus</span></div><div class="l-p" style="font-size:11.5px">⚠ ${bad} leech client${bad > 1 ? "s" : ""} connected</div></div>` : ""}
+   <div class="rc"><div class="rh">TOP COUNTRIES<span>click to focus</span></div>${top.map(([cc, v]) => row(world && world.byCC[cc] ? world.byCC[cc].n : cc, v, top[0][1], FXA([["cc", cc]], 0))).join("") || "<div class='l-d' style='font-size:11px'>no peers yet</div>"}</div>
+   <div class="rc"><div class="rh">TOP CLIENTS<span>click to focus</span></div>${topCl.map(([c, v]) => row(c, v, topCl[0][1], FXA([["cl", c]], 0))).join("") || "<div class='l-d' style='font-size:11px'>no peers yet</div>"}</div>
+   <div class="rc" data-goview="7"><div class="rh">RANK<span>open ›</span></div>
+     <div class="rrank">${emblem(Math.min(4, Math.floor((r.level - 1) / 1.6)), 30)}<div><b>${esc(String(r.name).toUpperCase())}</b><div class="l-d">${fmtN(r.points)} pts${r.next ? " · " + fmtN(r.next_at - r.points) + " to " + esc(r.next) : ""}</div></div></div>
+     <div class="pbar"><i style="width:${(rp * 100).toFixed(1)}%;background:var(--yellow)"></i></div>
+     ${lastAch.map((e) => `<div class="rach" data-achid="${esc(e.id)}">${emblem(e.level != null ? e.level : 0, 18)}<span>${esc(e.name)} · ${esc(e.tier_name || "")}</span></div>`).join("")}</div>`;
+  spark($("railSpark"), (S.hist || []).map((h) => h[0]), (S.hist || []).map((h) => h[1]));
+}
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA") return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  const KEYV = { 2: 5, 3: 6, 4: 9, 5: 10, 6: 11, 7: 7, 8: 8, 9: 12 };
+  if (e.key === "1") setView(wmode); else if (KEYV[e.key]) setView(KEYV[e.key]);
+  else if (k === "g") setView(4); else if (k === "m") setView(2); else if (k === "r") setView(1); else if (k === "s") setView(3);
+  else if (k === "p") { if (view > 4) setView(wmode); toggleRail(); }
+  else if (k === "t") toggleTerm();
+  else if (e.key === "Escape") { if ($("modal").classList.contains("on")) closeModal(); else if ($("drawer").classList.contains("open")) closeDrawer(); else if (fOn()) dropFX(); }
+  else if (e.key === "0" || e.key === "Home") { G.zoom = 1; flyTo(S && S.home ? S.home.lon + 30 : -35, 30, 1); M.z = 1; M.cx = 0; M.cy = 20; }
+  else if (e.key === "+" || e.key === "=") { G.zoom = clamp(G.zoom * 1.25, 0.6, 14); M.z = clamp(M.z * 1.25, 1, 20); }
+  else if (e.key === "-") { G.zoom = clamp(G.zoom / 1.25, 0.6, 14); M.z = clamp(M.z / 1.25, 1, 20); }
+});
+
+// ------------------------------------------------------------------ canvas core
+const cv = $("cv"), ctx = cv.getContext("2d");
+let CW = 0, CH = 0;
+function sizeCanvas() {
+  const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+  if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
+  CW = r.width; CH = r.height; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+const stars = Array.from({ length: 260 }, () => [Math.random(), Math.random(), Math.random() * 1.2 + 0.2, Math.random()]);
+function drawStars(t) { for (const s of stars) { const a = 0.15 + 0.35 * s[3] * (0.6 + 0.4 * Math.sin(t / 900 + s[3] * 20)); ctx.fillStyle = `rgba(170,220,255,${a})`; ctx.fillRect(s[0] * CW, s[1] * CH, s[2], s[2]); } }
+function rate(p) { return (p.dl || 0) + (p.ul || 0); }
+function stepParticles(o, dt) {
+  const p = o.p, nIn = p.dl > 0 ? clamp(Math.round(Math.log10(p.dl / 2000)), 1, 5) : 0, nOut = p.ul > 0 ? clamp(Math.round(Math.log10(p.ul / 2000)), 1, 5) : 0;
+  while (o.phIn.length < nIn) o.phIn.push(Math.random()); o.phIn.length = nIn;
+  while (o.phOut.length < nOut) o.phOut.push(Math.random()); o.phOut.length = nOut;
+  const vIn = 0.18 + 0.12 * Math.log10(1 + p.dl / 1e4), vOut = 0.18 + 0.12 * Math.log10(1 + p.ul / 1e4);
+  for (let i = 0; i < o.phIn.length; i++) o.phIn[i] = (o.phIn[i] + vIn * dt) % 1;
+  for (let i = 0; i < o.phOut.length; i++) o.phOut[i] = (o.phOut[i] + vOut * dt) % 1;
+}
+// particles: t along path from you (0) to peer (1); incoming travel 1 -> 0
+function drawParticles(o, at) {
+  for (const ph of o.phIn) { const q = at(1 - ph); if (q) dot(q[0], q[1], 1.7, "rgba(200,255,255,.95)", "rgba(80,220,255,.35)"); }
+  for (const ph of o.phOut) { const q = at(ph); if (q) dot(q[0], q[1], 1.7, "rgba(255,214,120,.95)", "rgba(255,140,30,.35)"); }
+}
+function dot(x, y, r, c, glow) { if (glow) { ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, r * 3, 0, 7); ctx.fill(); } ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
+function peerMarker(o, x, y, scale = 1) {
+  const p = o.p, act = rate(p) > 0, foc = isFoc(p.ip), hov = hoverKey === o.key || foc, fade = o.dead ? Math.max(0, 1 - (performance.now() - o.dead) / 900) : Math.min(1, (performance.now() - o.born) / 600);
+  const r = (2.4 + (act ? Math.min(2.6, Math.log10(1 + rate(p) / 2e4)) : 0)) * scale * (hov ? 1.6 : 1);
+  const base = ctx.globalAlpha;
+  ctx.globalAlpha = base * fade * (o.dim && !foc ? 0.13 : 1);
+  ctx.strokeStyle = p.enc ? "rgba(61,255,158,.85)" : "rgba(255,46,106,.85)"; ctx.lineWidth = hov ? 2 : 1.2;
+  ctx.beginPath(); ctx.arc(x, y, r + 3, 0, 7); ctx.stroke();
+  dot(x, y, r, p.pg >= 1 ? "#ffd23f" : "#ff4fd8", act ? "rgba(255,79,216,.25)" : null);
+  if (p.ts >= 60) { ctx.save(); ctx.setLineDash([2, 3]); ctx.strokeStyle = "rgba(255,46,106,.95)"; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(x, y, r + 7, 0, 7); ctx.stroke(); ctx.restore(); }
+  if (p.bad) { ctx.strokeStyle = "#ff2e6a"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x - r - 5, y - r - 5); ctx.lineTo(x + r + 5, y + r + 5); ctx.stroke(); }
+  if (foc) {
+    const pr = (performance.now() / 900) % 1; ctx.globalAlpha = 1;
+    ctx.strokeStyle = `rgba(255,210,63,${1 - pr})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r + 6 + pr * 20, 0, 7); ctx.stroke();
+    ctx.strokeStyle = "#ffd23f"; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(x, y, r + 5, 0, 7); ctx.stroke();
+    ctx.font = "700 10.5px " + mono(); const lab = p.ip + (p.city ? " · " + p.city : p.co ? " · " + p.co : ""), w = ctx.measureText(lab).width + 12;
+    const lx = x + 14 + w > CW ? x - 14 - w : x + 14;
+    ctx.fillStyle = "rgba(2,10,16,.92)"; ctx.fillRect(lx, y - 24, w, 17); ctx.strokeStyle = "#ffd23f"; ctx.lineWidth = 1; ctx.strokeRect(lx + .5, y - 23.5, w - 1, 16);
+    ctx.fillStyle = "#ffd23f"; ctx.fillText(lab, lx + 6, y - 12);
+  }
+  ctx.globalAlpha = base;
+  if (!o.dim || foc) hits.push({ x, y, r: Math.max(7, r + 4), key: o.key });
+}
+function youMarker(x, y, t, label) {
+  const pulse = (t / 1600) % 1;
+  ctx.strokeStyle = `rgba(61,255,158,${1 - pulse})`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 4 + pulse * 16, 0, 7); ctx.stroke();
+  dot(x, y, 3.5, "#3dff9e", "rgba(61,255,158,.4)");
+  if (label) { ctx.font = "700 10.5px " + mono(); ctx.fillStyle = "#3dff9e"; ctx.fillText(label, x + 9, y - 7); }
+}
+let monoF = null; const mono = () => monoF || (monoF = getComputedStyle(document.body).getPropertyValue("--mono"));
+function labelBox(text, x, y, placed, col = "#3dff9e") {
+  ctx.font = "700 10px " + mono(); const w = ctx.measureText(text).width + 10, h = 15, bx = x - w / 2, by = y - h / 2;
+  for (const r of placed) if (bx < r[0] + r[2] && bx + w > r[0] && by < r[1] + r[3] && by + h > r[1]) return false;
+  placed.push([bx, by, w, h]);
+  ctx.fillStyle = "rgba(1,12,18,.86)"; ctx.fillRect(bx, by, w, h); ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.strokeRect(bx + .5, by + .5, w - 1, h - 1);
+  ctx.fillStyle = "#d8ffec"; ctx.fillText(text, bx + 5, by + 11); return true;
+}
+function plainLabel(text, x, y, placed, a) {
+  ctx.font = "600 9px " + mono(); const w = ctx.measureText(text).width, bx = x - w / 2, by = y - 6;
+  for (const r of placed) if (bx < r[0] + r[2] && bx + w > r[0] && by < r[1] + r[3] && by + 12 > r[1]) return;
+  placed.push([bx, by, w, 12]); ctx.fillStyle = `rgba(140,190,225,${a})`; ctx.fillText(text, bx, y + 3);
+}
+
+// ------------------------------------------------------------------ GLOBE
+const G = { lam: -35 * D, phi: 30 * D, zoom: 1, vl: 0, vp: 0, idle: 0, fly: null };
+function flyTo(lon, lat, zoom) {
+  let to = lon * D, d = ((to - G.lam) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
+  G.fly = { l0: G.lam, p0: G.phi, z0: G.zoom, dl: d, p1: clamp(lat, -80, 80) * D, z1: zoom || G.zoom, t0: performance.now(), dur: 1300 };
+  G.vl = G.vp = 0; G.idle = 0;
+}
+function drawGlobe(t, dt) {
+  if (G.fly) { const f = G.fly, k = clamp((t - f.t0) / f.dur, 0, 1), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+    G.lam = f.l0 + f.dl * e; G.phi = f.p0 + (f.p1 - f.p0) * e; G.zoom = f.z0 + (f.z1 - f.z0) * e; if (k >= 1) G.fly = null; }
+  else if (!mouse.down) { G.lam += G.vl * dt; G.phi = clamp(G.phi + G.vp * dt, -85 * D, 85 * D); G.vl *= Math.pow(0.08, dt); G.vp *= Math.pow(0.08, dt);
+    G.idle += dt; if (G.idle > 7) G.lam += 2.2 * D * dt * Math.min(1, (G.idle - 7) / 3); }
+  const cx = CW / 2, cy = CH / 2 + 6, R = Math.min(CW, CH) * 0.41 * G.zoom;
+  const cl = Math.cos(G.lam), sl = Math.sin(G.lam), cp = Math.cos(G.phi), sp = Math.sin(G.phi);
+  const view3 = [cp * cl, cp * sl, sp];
+  const P = (X, Y, Z) => { const X1 = X * cl + Y * sl, Y1 = -X * sl + Y * cl, d = X1 * cp + Z * sp, u = -X1 * sp + Z * cp; return [cx + Y1 * R, cy - u * R, d, Y1, u]; };
+  drawStars(t);
+  // atmosphere
+  let g = ctx.createRadialGradient(cx, cy, R * 0.96, cx, cy, R * 1.2);
+  g.addColorStop(0, "rgba(70,200,255,.45)"); g.addColorStop(0.35, "rgba(40,140,255,.14)"); g.addColorStop(1, "rgba(20,80,200,0)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R * 1.2, 0, 7); ctx.fill();
+  // ocean lit from the subsolar point
+  const ss = P(sun[0], sun[1], sun[2]); let sx = ss[0], sy = ss[1];
+  if (ss[2] < 0) { const L = Math.hypot(ss[3], ss[4]) || 1; sx = cx + ss[3] / L * R; sy = cy - ss[4] / L * R; }
+  g = ctx.createRadialGradient(sx, sy, R * 0.05, sx, sy, R * 1.9);
+  g.addColorStop(0, "#1a6fe0"); g.addColorStop(0.35, "#0b3f97"); g.addColorStop(0.75, "#04194a"); g.addColorStop(1, "#020a20");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.clip();
+  // graticule
+  ctx.strokeStyle = "rgba(90,180,255,.10)"; ctx.lineWidth = 0.8; ctx.beginPath();
+  for (let lo = -180; lo < 180; lo += 15) { let pen = false; for (let la = -90; la <= 90; la += 4) { const v = vec(la, lo), q = P(v[0], v[1], v[2]); if (q[2] > 0) { pen ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); pen = true; } else pen = false; } }
+  for (let la = -75; la <= 75; la += 15) { let pen = false; for (let lo = -180; lo <= 180; lo += 4) { const v = vec(la, lo), q = P(v[0], v[1], v[2]); if (q[2] > 0) { pen ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); pen = true; } else pen = false; } }
+  ctx.stroke();
+  // countries
+  const placedNames = [];
+  if (world) {
+    const hiRes = R > Math.min(CW, CH) * 0.9;
+    const bAll = new Path2D(), bAct = new Path2D();
+    for (const c of world.list) {
+      const vd = c.lv[0] * view3[0] + c.lv[1] * view3[1] + c.lv[2] * view3[2];
+      if (Math.acos(clamp(vd, -1, 1)) > Math.PI / 2 + c.rad + 0.02) continue;
+      const rings = hiRes ? c.hi : c.lo, fp = new Path2D(), bp = new Path2D(); let any = false;
+      for (const r of rings) { const v = r.v; let prev = false;
+        for (let i = 0; i < r.n; i++) { const X = v[3 * i], Y = v[3 * i + 1], Z = v[3 * i + 2];
+          const X1 = X * cl + Y * sl, Y1 = -X * sl + Y * cl, d = X1 * cp + Z * sp, u = -X1 * sp + Z * cp; let px, py;
+          if (d >= 0) { px = cx + Y1 * R; py = cy - u * R; any = true; } else { const L = Math.hypot(Y1, u) || 1; px = cx + Y1 / L * R; py = cy - u / L * R; }
+          if (i === 0) fp.moveTo(px, py); else fp.lineTo(px, py);
+          if (d >= 0) { if (prev) bp.lineTo(px, py); else bp.moveTo(px, py); prev = true; } else prev = false; }
+        fp.closePath(); }
+      if (!any) continue;
+      const a = agg[c.c], day = clamp(((c.lv[0] * sun[0] + c.lv[1] * sun[1] + c.lv[2] * sun[2]) + 0.25) / 0.5, 0, 1), hov = hoverCountry === c;
+      let col;
+      if (a) col = `rgb(${Math.round(30 + 50 * day)},${Math.round(170 + 85 * day)},${Math.round(130 + 50 * day)})`;
+      else if (unlockedCC.has(c.c)) col = `rgb(${Math.round(14 + 14 * day)},${Math.round(70 + 40 * day)},${Math.round(92 + 40 * day)})`;
+      else col = `rgb(${Math.round(10 + 10 * day)},${Math.round(34 + 30 * day)},${Math.round(72 + 50 * day)})`;
+      ctx.fillStyle = col; ctx.globalAlpha = hov ? 1 : 0.94; ctx.fill(fp, "evenodd"); ctx.globalAlpha = 1;
+      if (hov) { ctx.fillStyle = "rgba(255,255,255,.12)"; ctx.fill(fp, "evenodd"); }
+      (a || hov ? bAct : bAll).addPath(bp);
+    }
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "rgba(46,230,255,.22)"; ctx.lineWidth = 3; ctx.stroke(bAll);
+    ctx.strokeStyle = "rgba(70,235,255,.85)"; ctx.lineWidth = 0.8; ctx.stroke(bAll);
+    ctx.strokeStyle = "rgba(160,255,210,.35)"; ctx.lineWidth = 3.5; ctx.stroke(bAct);
+    ctx.strokeStyle = "rgba(200,255,230,.95)"; ctx.lineWidth = 1; ctx.stroke(bAct);
+  }
+  // terminator (day / night line)
+  { const s = sun, a = Math.abs(s[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    let u = [s[1] * a[2] - s[2] * a[1], s[2] * a[0] - s[0] * a[2], s[0] * a[1] - s[1] * a[0]]; const ul = Math.hypot(...u); u = u.map((x) => x / ul);
+    const w = [s[1] * u[2] - s[2] * u[1], s[2] * u[0] - s[0] * u[2], s[0] * u[1] - s[1] * u[0]];
+    ctx.strokeStyle = "rgba(255,150,220,.28)"; ctx.lineWidth = 6; ctx.setLineDash([]); ctx.beginPath(); let pen = false;
+    for (let i = 0; i <= 180; i++) { const th = i / 180 * 2 * Math.PI, X = u[0] * Math.cos(th) + w[0] * Math.sin(th), Y = u[1] * Math.cos(th) + w[1] * Math.sin(th), Z = u[2] * Math.cos(th) + w[2] * Math.sin(th);
+      const q = P(X, Y, Z); if (q[2] > 0) { pen ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); pen = true; } else pen = false; }
+    ctx.stroke(); }
+  // limb shading for depth
+  g = ctx.createRadialGradient(cx - R * 0.25, cy - R * 0.3, R * 0.2, cx, cy, R);
+  g.addColorStop(0, "rgba(255,255,255,.04)"); g.addColorStop(0.75, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,5,20,.55)");
+  ctx.fillStyle = g; ctx.fillRect(cx - R, cy - R, 2 * R, 2 * R);
+  // country labels
+  if (world) {
+    const placed = [];
+    const act = Object.entries(agg).sort((a, b) => b[1].n - a[1].n);
+    for (const [cc, a] of act) { const c = world.byCC[cc]; if (!c) continue; const q = P(c.lv[0], c.lv[1], c.lv[2]); if (q[2] < 0.12) continue;
+      labelBox(`${c.n.toUpperCase()} · ${a.n}`, q[0], q[1], placed); }
+    if (G.zoom > 1.9) for (const c of world.list) { if (agg[c.c]) continue; if (c.a * G.zoom * G.zoom < 60) continue;
+      const q = P(c.lv[0], c.lv[1], c.lv[2]); if (q[2] < 0.3) continue; plainLabel(c.n.toUpperCase(), q[0], q[1], placed, 0.55 * q[2]); }
+    placedNames.push(...placed);
+  }
+  ctx.restore();
+  // subsolar marker
+  if (ss[2] > 0) { g = ctx.createRadialGradient(ss[0], ss[1], 0, ss[0], ss[1], 26); g.addColorStop(0, "rgba(255,240,150,.95)"); g.addColorStop(0.3, "rgba(255,200,60,.35)"); g.addColorStop(1, "rgba(255,180,0,0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ss[0], ss[1], 26, 0, 7); ctx.fill(); ctx.font = "700 9px " + mono(); ctx.fillStyle = "#ffe07a"; ctx.fillText("SUBSOLAR", ss[0] + 10, ss[1] + 3); }
+  // arcs + particles + peers
+  const home = S && S.home;
+  hits = [];
+  const hv = home ? vec(home.lat, home.lon) : null;
+  for (const o of peers.values()) {
+    const p = o.p; if (p.lat == null) continue;
+    stepParticles(o, dt);
+    if (hv) {
+      const ak = p.lat.toFixed(3) + "," + p.lon.toFixed(3) + "," + home.lat + "," + home.lon;
+      if (o.arcK !== ak) { o.arcK = ak; o.arc = buildArc(hv, vec(p.lat, p.lon)); }
+      const n = o.arc.length / 3; if (!o.sc || o.sc.length !== n * 3) o.sc = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { const X = o.arc[3 * i], Y = o.arc[3 * i + 1], Z = o.arc[3 * i + 2];
+        const X1 = X * cl + Y * sl, Y1 = -X * sl + Y * cl, d = X1 * cp + Z * sp, u = -X1 * sp + Z * cp, rr = Y1 * Y1 + u * u;
+        const r2 = X * X + Y * Y + Z * Z; o.sc[3 * i] = cx + Y1 * R; o.sc[3 * i + 1] = cy - u * R; o.sc[3 * i + 2] = (d >= 0 || rr > 1.0 && r2 > 1.0) ? 1 : 0; }
+      const act = rate(p) > 0, foc = isFoc(p.ip), fade = (o.dead ? Math.max(0, 1 - (performance.now() - o.dead) / 900) : 1) * (o.dim && !foc ? 0.12 : 1);
+      ctx.strokeStyle = foc ? "rgba(255,210,63,.95)" : act ? `rgba(255,140,40,${0.75 * fade})` : `rgba(255,140,40,${0.22 * fade})`; ctx.lineWidth = foc ? 2.4 : act ? 1.4 : 0.8;
+      ctx.beginPath(); let pen = false;
+      for (let i = 0; i < n; i++) { if (o.sc[3 * i + 2]) { pen ? ctx.lineTo(o.sc[3 * i], o.sc[3 * i + 1]) : ctx.moveTo(o.sc[3 * i], o.sc[3 * i + 1]); pen = true; } else pen = false; }
+      ctx.stroke();
+      const sc = o.sc;
+      if (!o.dim || foc) drawParticles(o, (tt) => { const f = tt * (n - 1), i = Math.floor(f), j = Math.min(n - 1, i + 1), k = f - i; if (!sc[3 * i + 2] || !sc[3 * j + 2]) return null; return [sc[3 * i] + (sc[3 * j] - sc[3 * i]) * k, sc[3 * i + 1] + (sc[3 * j + 1] - sc[3 * i + 1]) * k]; });
+    }
+    const v = vec(p.lat, p.lon), q = P(v[0], v[1], v[2]);
+    if (q[2] > 0) peerMarker(o, q[0], q[1], Math.min(1.4, 0.8 + G.zoom * 0.15));
+  }
+  if (hv) { const q = P(hv[0], hv[1], hv[2]); if (q[2] > 0) youMarker(q[0], q[1], t, "YOU · " + (home.name || "")); }
+  // HUD ring
+  const ringR = Math.min(R * 1.12, Math.min(CW, CH) * 0.495);
+  ctx.strokeStyle = "rgba(61,255,158,.35)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, ringR, 0, 7); ctx.stroke();
+  ctx.font = "9px " + mono(); ctx.fillStyle = "rgba(61,255,158,.6)";
+  for (let a = 0; a < 360; a += 5) { const r1 = ringR, r2 = ringR + (a % 30 === 0 ? 9 : 4), s = Math.sin(a * D), c = -Math.cos(a * D);
+    ctx.beginPath(); ctx.moveTo(cx + s * r1, cy + c * r1); ctx.lineTo(cx + s * r2, cy + c * r2); ctx.stroke();
+    if (a % 30 === 0) ctx.fillText(String(a), cx + s * (r2 + 10) - 8, cy + c * (r2 + 10) + 3); }
+  const sweep = (t / 5200) % 1 * 2 * Math.PI;
+  ctx.strokeStyle = "rgba(255,80,200,.35)"; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(cx, cy, ringR - 7, sweep, sweep + 0.9); ctx.stroke();
+  // readouts
+  ctx.font = "10px " + mono(); ctx.fillStyle = "rgba(120,170,190,.7)";
+  ctx.fillText(`λ ${(((G.lam / D) + 540) % 360 - 180).toFixed(1)}°  φ ${(G.phi / D).toFixed(1)}°  ×${G.zoom.toFixed(2)}  ${R > Math.min(CW, CH) * 0.9 ? "50m" : "110m"} borders`, 14, 18);
+  if (mouse.in && !mouse.down) { ctx.strokeStyle = "rgba(200,255,255,.8)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(mouse.x - 8, mouse.y); ctx.lineTo(mouse.x + 8, mouse.y); ctx.moveTo(mouse.x, mouse.y - 8); ctx.lineTo(mouse.x, mouse.y + 8); ctx.stroke(); }
+  G.inv = (x, y) => { const Y1 = (x - cx) / R, u = -(y - cy) / R, rr = Y1 * Y1 + u * u; if (rr > 1) return null; const d = Math.sqrt(1 - rr);
+    const X1 = d * cp - u * sp, Z = d * sp + u * cp, X = X1 * cl - Y1 * sl, Y = X1 * sl + Y1 * cl; return { lat: Math.asin(clamp(Z, -1, 1)) / D, lon: Math.atan2(Y, X) / D }; };
+  G.R = R;
+}
+function buildArc(a, b) {
+  const dt = clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -1, 1), ang = Math.acos(dt), n = Math.max(10, Math.ceil(ang / Math.PI * 80)), h = 0.025 + 0.3 * ang / Math.PI, s = Math.sin(ang) || 1e-6;
+  const out = new Float32Array((n + 1) * 3);
+  for (let i = 0; i <= n; i++) { const t = i / n; let w1, w2; if (ang < 1e-4) { w1 = 1 - t; w2 = t; } else { w1 = Math.sin((1 - t) * ang) / s; w2 = Math.sin(t * ang) / s; }
+    const r = 1 + h * Math.sin(Math.PI * t); out[3 * i] = (w1 * a[0] + w2 * b[0]) * r; out[3 * i + 1] = (w1 * a[1] + w2 * b[1]) * r; out[3 * i + 2] = (w1 * a[2] + w2 * b[2]) * r; }
+  return out;
+}
+
+// ------------------------------------------------------------------ MAP (flat)
+const M = { cx: -20, cy: 25, z: 1.15 };
+function drawMap(t, dt) {
+  const s = CW / 360 * M.z, X = (lon) => CW / 2 + (lon - M.cx) * s, Y = (lat) => CH / 2 - (lat - M.cy) * s;
+  M.inv = (x, y) => ({ lon: M.cx + (x - CW / 2) / s, lat: M.cy - (y - CH / 2) / s });
+  ctx.fillStyle = "#02112a"; ctx.fillRect(X(-180), Y(90), 360 * s, 180 * s);
+  ctx.strokeStyle = "rgba(90,180,255,.09)"; ctx.lineWidth = 1; ctx.beginPath();
+  for (let lo = -180; lo <= 180; lo += 15) { ctx.moveTo(X(lo), Y(85)); ctx.lineTo(X(lo), Y(-85)); }
+  for (let la = -75; la <= 75; la += 15) { ctx.moveTo(X(-180), Y(la)); ctx.lineTo(X(180), Y(la)); } ctx.stroke();
+  const placed = [];
+  if (world) {
+    const hiRes = M.z > 2.6, bAll = new Path2D(), bAct = new Path2D();
+    for (const c of world.list) {
+      const b = c.bb; if (X(b[2]) < 0 || X(b[0]) > CW || Y(b[1]) < 0 || Y(b[3]) > CH) continue;
+      const fp = new Path2D();
+      for (const r of hiRes ? c.hi : c.lo) { const ll = r.ll; for (let i = 0; i < r.n; i++) { const px = X(ll[2 * i]), py = Y(ll[2 * i + 1]); i ? fp.lineTo(px, py) : fp.moveTo(px, py); } fp.closePath(); }
+      const a = agg[c.c], hov = hoverCountry === c;
+      ctx.fillStyle = a ? "#33e6a6" : unlockedCC.has(c.c) ? "#14576a" : "#0d2f5e"; ctx.fill(fp, "evenodd");
+      if (hov) { ctx.fillStyle = "rgba(255,255,255,.14)"; ctx.fill(fp, "evenodd"); }
+      (a || hov ? bAct : bAll).addPath(fp);
+    }
+    ctx.strokeStyle = "rgba(70,235,255,.75)"; ctx.lineWidth = 0.7; ctx.stroke(bAll);
+    ctx.strokeStyle = "rgba(220,255,240,.95)"; ctx.lineWidth = 1; ctx.stroke(bAct);
+    for (const [cc, a] of Object.entries(agg).sort((p, q) => q[1].n - p[1].n)) { const c = world.byCC[cc]; if (c) labelBox(`${c.n.toUpperCase()} · ${a.n}`, X(c.lx), Y(c.ly), placed); }
+    if (M.z > 2.2) for (const c of world.list) if (!agg[c.c] && c.a * M.z * M.z > 40) plainLabel(c.n.toUpperCase(), X(c.lx), Y(c.ly), placed, 0.55);
+  }
+  hits = [];
+  const home = S && S.home;
+  for (const o of peers.values()) {
+    const p = o.p; if (p.lat == null) continue; stepParticles(o, dt);
+    const px = X(p.lon), py = Y(p.lat);
+    if (home) {
+      const hx = X(home.lon), hy = Y(home.lat), mx = (hx + px) / 2, my = (hy + py) / 2 - Math.hypot(px - hx, py - hy) * 0.28;
+      const at = (tt) => [(1 - tt) * (1 - tt) * hx + 2 * (1 - tt) * tt * mx + tt * tt * px, (1 - tt) * (1 - tt) * hy + 2 * (1 - tt) * tt * my + tt * tt * py];
+      const act = rate(p) > 0, foc = isFoc(p.ip), k = o.dim && !foc ? 0.12 : 1;
+      ctx.strokeStyle = foc ? "rgba(255,210,63,.95)" : act ? `rgba(255,140,40,${0.75 * k})` : `rgba(255,140,40,${0.22 * k})`; ctx.lineWidth = foc ? 2.4 : act ? 1.4 : 0.8;
+      ctx.beginPath(); ctx.moveTo(hx, hy); ctx.quadraticCurveTo(mx, my, px, py); ctx.stroke();
+      if (!o.dim || foc) drawParticles(o, at);
+    }
+    peerMarker(o, px, py);
+  }
+  if (home) youMarker(X(home.lon), Y(home.lat), t, "YOU · " + (home.name || ""));
+}
+
+// ------------------------------------------------------------------ RADAR
+function drawRadar(t, dt) {
+  const cx = CW / 2, cy = CH / 2, R = Math.min(CW, CH) * 0.45, MAXD = 20040;
+  const rOf = (d) => R * Math.log(1 + d / 40) / Math.log(1 + MAXD / 40);
+  drawStars(t);
+  let g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R); g.addColorStop(0, "rgba(10,60,40,.35)"); g.addColorStop(1, "rgba(0,20,14,.15)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
+  ctx.font = "9px " + mono();
+  for (const d of [100, 500, 1000, 2500, 5000, 10000, 20000]) { const r = rOf(d); ctx.strokeStyle = "rgba(61,255,158,.18)"; ctx.lineWidth = 1; ctx.setLineDash([2, 4]); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "rgba(61,255,158,.5)"; ctx.fillText(d >= 1000 ? d / 1000 + "k km" : d + " km", cx + 4, cy - r - 3); }
+  ctx.strokeStyle = "rgba(61,255,158,.18)"; ctx.beginPath(); ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy); ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R); ctx.stroke();
+  for (let a = 0; a < 360; a += 10) { const s = Math.sin(a * D), c = -Math.cos(a * D), r2 = R + (a % 90 === 0 ? 10 : 5); ctx.strokeStyle = "rgba(61,255,158,.45)"; ctx.beginPath(); ctx.moveTo(cx + s * R, cy + c * R); ctx.lineTo(cx + s * r2, cy + c * r2); ctx.stroke(); }
+  ctx.font = "800 12px " + mono(); ctx.fillStyle = "#3dff9e";
+  [["N", 0], ["E", 90], ["S", 180], ["W", 270]].forEach(([l, a]) => ctx.fillText(l, cx + Math.sin(a * D) * (R + 22) - 4, cy - Math.cos(a * D) * (R + 22) + 4));
+  // sweep (compass angle a -> canvas angle a - 90deg)
+  const sw = (t / 1000 * 0.9) % (2 * Math.PI);
+  if (ctx.createConicGradient) {
+    const cg = ctx.createConicGradient(sw - Math.PI / 2 - 1.1, cx, cy);
+    cg.addColorStop(0, "rgba(61,255,158,0)"); cg.addColorStop(1.1 / (2 * Math.PI), "rgba(61,255,158,.38)"); cg.addColorStop(1.1 / (2 * Math.PI) + 0.0001, "rgba(61,255,158,0)"); cg.addColorStop(1, "rgba(61,255,158,0)");
+    ctx.fillStyle = cg; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, sw - Math.PI / 2 - 1.1, sw - Math.PI / 2); ctx.closePath(); ctx.fill();
+  }
+  ctx.strokeStyle = "rgba(160,255,200,.85)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.sin(sw) * R, cy - Math.cos(sw) * R); ctx.stroke();
+  hits = [];
+  const swDeg = sw / D;
+  for (const o of peers.values()) {
+    const p = o.p; stepParticles(o, dt);
+    let ang, r;
+    if (p.brg != null && p.dist != null) { ang = p.brg; r = rOf(p.dist); }
+    else { ang = o.seed * 360; r = R * 1.03; }
+    const diff = ((swDeg - ang) % 360 + 360) % 360; if (diff < 4) o.hit = t;
+    const glow = 0.35 + 0.65 * Math.exp(-(t - o.hit) / 2200);
+    const x = cx + Math.sin(ang * D) * r, y = cy - Math.cos(ang * D) * r;
+    const act = rate(p) > 0;
+    ctx.strokeStyle = `rgba(255,140,40,${(act ? 0.7 : 0.16) * glow})`; ctx.lineWidth = act ? 1.3 : 0.8; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
+    drawParticles(o, (tt) => [cx + (x - cx) * tt, cy + (y - cy) * tt]);
+    ctx.globalAlpha = glow; peerMarker(o, x, y, 1.1); ctx.globalAlpha = 1;
+  }
+  youMarker(cx, cy, t, null);
+  ctx.font = "800 10px " + mono(); ctx.fillStyle = "#3dff9e"; ctx.fillText("YOU", cx - 10, cy + 20);
+  ctx.font = "10px " + mono(); ctx.fillStyle = "rgba(120,170,190,.7)";
+  ctx.fillText(S && S.home ? `origin ${S.home.name || ""} ${S.home.lat.toFixed(2)}, ${S.home.lon.toFixed(2)}` : "origin unknown — start with --home \"lat,lon,Name\"", 14, 18);
+}
+
+// ------------------------------------------------------------------ SWARM
+function drawSwarm(t, dt) {
+  const cx = CW / 2, cy = CH / 2, R = Math.min(CW, CH) * 0.44, spin = t / 1000 * 0.04;
+  drawStars(t);
+  for (const f of [0.25, 0.5, 0.75, 1]) { ctx.strokeStyle = "rgba(46,230,255,.10)"; ctx.setLineDash([2, 5]); ctx.beginPath(); ctx.arc(cx, cy, R * f, 0, 7); ctx.stroke(); }
+  ctx.setLineDash([]);
+  ctx.font = "9px " + mono(); ctx.fillStyle = "rgba(46,230,255,.4)"; ctx.fillText("FAST", cx - 12, cy - R * 0.25 - 4); ctx.fillText("IDLE", cx - 12, cy - R - 4);
+  hits = [];
+  for (const o of peers.values()) {
+    const p = o.p; stepParticles(o, dt);
+    const sp = rate(p), target = sp > 0 ? R * (1 - 0.72 * clamp(Math.log10(sp / 1000) / 4, 0, 1)) * 0.92 : R * (0.93 + 0.06 * o.seed);
+    o.sr = o.sr == null ? target : o.sr + (target - o.sr) * Math.min(1, dt * 2);
+    const a = o.seed * 2 * Math.PI + spin, x = cx + Math.cos(a) * o.sr, y = cy + Math.sin(a) * o.sr;
+    if (sp > 0) { ctx.strokeStyle = p.dl >= p.ul ? "rgba(79,195,247,.28)" : "rgba(255,138,101,.28)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke(); }
+    drawParticles(o, (tt) => [cx + (x - cx) * tt, cy + (y - cy) * tt]);
+    ctx.fillStyle = progColor(p.pg, 0.9); ctx.beginPath(); ctx.arc(x, y, 3 + Math.min(4, Math.log10(1 + sp / 1e4) * 2), 0, 7); ctx.fill();
+    peerMarker(o, x, y, 0.8);
+  }
+  const tr = S && S.torrents.find((q) => q.h === S.sel), pg = tr ? tr.pg : 0;
+  ctx.lineWidth = 6; ctx.strokeStyle = "#0c2228"; ctx.beginPath(); ctx.arc(cx, cy, 34, 0, 7); ctx.stroke();
+  ctx.strokeStyle = pg >= 1 ? "#ffd23f" : "#3dff9e"; ctx.beginPath(); ctx.arc(cx, cy, 34, -Math.PI / 2, -Math.PI / 2 + pg * 2 * Math.PI); ctx.stroke();
+  ctx.fillStyle = "#f2fbff"; ctx.font = "800 13px " + mono(); ctx.textAlign = "center"; ctx.fillText("YOU", cx, cy + 1);
+  ctx.font = "10px " + mono(); ctx.fillStyle = "#8fb6c4"; ctx.fillText(tr ? (pg * 100).toFixed(1) + "%" : "all", cx, cy + 14); ctx.textAlign = "left";
+}
+
+// ------------------------------------------------------------------ loop + interaction
+let lastT = performance.now(), hoverKey = null, hoverCountry = null;
+function frame(t) {
+  const dt = Math.min(0.1, (t - lastT) / 1000); lastT = t;
+  if (Date.now() - sunT > 60000) updateSun();
+  if (view <= 4) {
+    sizeCanvas(); ctx.clearRect(0, 0, CW, CH);
+    if (view === 1) drawRadar(t, dt); else if (view === 2) drawMap(t, dt); else if (view === 3) drawSwarm(t, dt); else drawGlobe(t, dt);
+  }
+  requestAnimationFrame(frame);
+}
+function hitPeer(x, y) { let best = null, bd = 1e9; for (const h of hits) { const d = Math.hypot(h.x - x, h.y - y); if (d < h.r && d < bd) { bd = d; best = h.key; } } return best; }
+cv.addEventListener("mousedown", (e) => { mouse.down = true; mouse.moved = 0; mouse.lx = e.offsetX; mouse.ly = e.offsetY; G.fly = null; G.idle = 0; if (view === 4 || view === 2) cv.className = "grabbing"; });
+window.addEventListener("mouseup", () => { if (mouse.down && (view === 4 || view === 2)) cv.className = "grab"; mouse.down = false; });
+cv.addEventListener("mousemove", (e) => {
+  const x = e.offsetX, y = e.offsetY; mouse.x = x; mouse.y = y; mouse.in = true;
+  if (mouse.down) {
+    const dx = x - mouse.lx, dy = y - mouse.ly; mouse.moved += Math.abs(dx) + Math.abs(dy); mouse.lx = x; mouse.ly = y;
+    if (view === 4 && G.R) { G.lam -= dx / G.R; G.phi = clamp(G.phi + dy / G.R, -85 * D, 85 * D); G.vl = -dx / G.R * 60; G.vp = dy / G.R * 60; G.idle = 0; }
+    if (view === 2) { const s = CW / 360 * M.z; M.cx -= dx / s; M.cy = clamp(M.cy + dy / s, -80, 80); }
+    hideTip(); return;
+  }
+  hover(e.clientX, e.clientY, x, y);
+});
+cv.addEventListener("mouseleave", () => { mouse.in = false; hoverKey = null; hoverCountry = null; hideTip(); setFocus(null); });
+cv.addEventListener("wheel", (e) => {
+  e.preventDefault(); const k = Math.exp(-e.deltaY * 0.0015);
+  if (view === 4) { G.zoom = clamp(G.zoom * k, 0.6, 14); G.idle = 0; G.fly = null; }
+  if (view === 2 && M.inv) { const before = M.inv(e.offsetX, e.offsetY); M.z = clamp(M.z * k, 1, 24); const after = M.inv(e.offsetX, e.offsetY); M.cx += before.lon - after.lon; M.cy += before.lat - after.lat; }
+}, { passive: false });
+cv.addEventListener("click", (e) => {
+  if (mouse.moved > 5) return;
+  const k = hitPeer(e.offsetX, e.offsetY);
+  if (k) { const o = peers.get(k); if (o) openPeer(o.p.h, o.p.k); return; }
+  if (view === 4 && G.inv) { const ll = G.inv(e.offsetX, e.offsetY); if (ll) { const c = countryAt(ll.lon, ll.lat); if (c) { flyTo(c.lx, c.ly, Math.max(G.zoom, clamp(9 / Math.sqrt(c.a + 4), 1.3, 6))); if (aggAll[c.c]) setFX([["cc", c.c]], 0); } } }
+  if (view === 2 && M.inv) { const ll = M.inv(e.offsetX, e.offsetY), c = countryAt(ll.lon, ll.lat); if (c) { M.cx = c.lx; M.cy = c.ly; M.z = Math.max(M.z, clamp(12 / Math.sqrt(c.a + 4), 1.5, 10)); if (aggAll[c.c]) setFX([["cc", c.c]], 0); } }
+});
+cv.addEventListener("dblclick", (e) => { if (view === 4) G.zoom = clamp(G.zoom * 1.6, 0.6, 14); });
+function hover(cxp, cyp, x, y) {
+  hoverKey = hitPeer(x, y); hoverCountry = null;
+  if (hoverKey) { const o = peers.get(hoverKey); if (o) { setFocus(o.p.ip); showTip(cxp, cyp, peerTip(o.p)); cv.className = "pointer"; return; } }
+  setFocus(null);
+  cv.className = view === 4 || view === 2 ? "grab" : "cross";
+  let ll = null; if (view === 4 && G.inv) ll = G.inv(x, y); if (view === 2 && M.inv) ll = M.inv(x, y);
+  if (ll) { const c = countryAt(ll.lon, ll.lat); hoverCountry = c;
+    if (c) { showTip(cxp, cyp, countryTip(c, ll)); return; } }
+  hideTip();
+}
+function peerTip(p) {
+  return `<div class="h">${esc(p.ip)}:${p.port}</div>${p.host ? `<div class="l-c">${esc(p.host)}</div>` : ""}
+  <div><span class="cc">${esc(p.cc || "??")}</span>${esc(p.city || "")}${p.city ? ", " : ""}${esc(p.co || "unknown")}${p.approx ? " <span class='l-d'>(approx)</span>" : ""}</div>
+  <div class="l-d">${esc(p.isp || "")}</div><div>${esc(p.cl || "?")} · ${p.utp ? "µTP" : "TCP"} · ${p.src}</div>
+  <div><span class="dn">↓ ${fmtR(p.dl)}</span> · <span class="up">↑ ${fmtR(p.ul)}</span> · has ${pct(p.pg, 0)}</div>
+  <div>${ENC_TAG[p.enc]} · ping ${p.ping != null ? `<span class="${latCls(p.ping)}">${p.ping} ms</span>` : "—"} · ${km(p.dist)}</div>
+  <div class="l-d">click for advanced details</div>`;
+}
+function countryTip(c, ll) {
+  const a = agg[c.c], ns = (v, p, n) => Math.abs(v).toFixed(2) + "°" + (v >= 0 ? p : n);
+  const coord = `${ns(ll.lat, "N", "S")} ${ns(ll.lon, "E", "W")}`;
+  const un = unlockedCC.has(c.c) ? `<div class="l-y">★ region unlocked</div>` : "";
+  if (!a) return `<div class="h"><span class="cc">${esc(c.c)}</span>${esc(c.nl.toUpperCase())}</div><div class="l-d">${aggAll[c.c] ? aggAll[c.c] + " peer(s) here, hidden by the focus filter" : "no peers here right now"}</div>${un}<div class="l-d">${coord} · click to fly here</div>`;
+  return `<div class="h"><span class="cc">${esc(c.c)}</span>${esc(c.nl.toUpperCase())}</div>
+  <div>${a.n} peer${a.n > 1 ? "s" : ""} · <span class="dn">↓ ${fmtR(a.dl)}</span> · <span class="up">↑ ${fmtR(a.ul)}</span></div>
+  <div>🔒 <span class="l-g">${a.enc}/${a.n} encrypted</span> · 🔓 <span class="l-p">${a.plain} plaintext</span></div>${un}
+  <div class="l-d">${coord} · ${esc(c.ct || "")}</div><div class="l-y">click to fly here and focus every view on these ${a.n} peer${a.n > 1 ? "s" : ""}</div>`;
+}
+function showTip(x, y, html) { const t = $("tip"); t.innerHTML = html; t.style.display = "block"; moveTip(x, y); }
+function moveTip(x, y) { const t = $("tip"), w = t.offsetWidth, h = t.offsetHeight;
+  t.style.left = Math.max(8, Math.min(innerWidth - w - 8, x + 16)) + "px"; t.style.top = (y + 14 + h > innerHeight - 8 ? Math.max(8, y - h - 10) : y + 14) + "px"; }
+function hideTip() { $("tip").style.display = "none"; }
+
+// ------------------------------------------------------------------ peer drawer
+let drawerTimer = null, drawerLast = null;
+function openPeer(h, k) { drawerKey = { h, k }; $("drawer").classList.add("open"); $("drawer").innerHTML = `<button class="x" onclick="closeDrawer()">✕</button><div class="l-d">loading…</div>`; loadPeer(); clearInterval(drawerTimer); drawerTimer = setInterval(loadPeer, 1000); }
+function closeDrawer() { drawerKey = null; $("drawer").classList.remove("open"); clearInterval(drawerTimer); }
+async function loadPeer() {
+  if (!drawerKey) return;
+  let d; try { d = await (await fetch(`/api/peer?h=${encodeURIComponent(drawerKey.h)}&k=${encodeURIComponent(drawerKey.k)}`)).json(); } catch (e) { return; }
+  if (!drawerKey) return;
+  const dr = $("drawer"), scroll = dr.scrollTop, rawOpen = dr.querySelector("details") && dr.querySelector("details").open;
+  if (d.gone) { if (!drawerLast) dr.innerHTML = `<button class="x" onclick="closeDrawer()">✕</button><div class="dh"><div class="ip">${esc(drawerKey.k)}</div></div><p class="l-p">This connection has closed.</p>`;
+    else if (!dr.querySelector(".gone")) dr.querySelector(".dh").insertAdjacentHTML("beforeend", `<div class="gone l-p" style="margin-top:6px">● CONNECTION CLOSED — showing the last data seen</div>`); return; }
+  drawerLast = d;
+  const p = d.peer, g = d.geo || {}, row = (k, v) => `<div>${k}</div><div>${v == null || v === "" ? "<span class='l-d'>—</span>" : v}</div>`;
+  const kind = p.prx ? "VPN / proxy" : g.hosting ? "datacenter / hosting" : p.mob ? "mobile network" : g.status === "success" ? "residential / business" : "unknown";
+  const badges = [
+    p.enc === 2 ? ["g", "ENCRYPTED RC4", "RC4"] : p.enc === 1 ? ["y", "ENC HANDSHAKE", "HS"] : ["p", "PLAINTEXT", "PLAIN"],
+    ["c", p.utp ? "µTP / UDP" : "TCP", p.utp ? "UTP" : "TCP"], [p.fl.includes("I") ? "o" : "c", p.fl.includes("I") ? "INBOUND" : "OUTBOUND", p.fl.includes("I") ? "IN" : "OUT"],
+    ["u", "VIA " + p.src.toUpperCase(), p.src], p.prx ? ["y", "VPN/PROXY", "VPN"] : null, p.dc ? ["o", "DATACENTER", "DC"] : null, p.mob ? ["c", "MOBILE", "MOB"] : null,
+    d.ip_version === 6 ? ["u", "IPv6", "IPV6"] : null, p.pg >= 1 ? ["y", "SEED", "SEED"] : null, p.bad ? ["p", "FLAGGED", "FLAGGED"] : null].filter(Boolean);
+  const est = d.est ? `${fmtR(d.est.rate)} <span class="l-d">(ETA ${fmtDur(d.est.eta)}, over ${fmtDur(d.est.window)})</span>` : (p.pg >= 1 ? "already complete" : "<span class='l-d'>watching… needs a progress change</span>");
+  dr.innerHTML = `<button class="x" onclick="closeDrawer()">✕</button>
+  <div class="dh"><div class="l-d" style="font-size:10px;letter-spacing:2px">ADVANCED DETAILS // CONNECTION</div><div class="ip">${esc(p.ip)}:${p.port}</div>
+  <div class="host">${p.host ? esc(p.host) : d.host_done ? "<span class='l-d'>no reverse DNS name</span>" : "<span class='l-d'>resolving reverse DNS…</span>"}</div>
+  <div class="badges">${badges.map((b) => `<span class="bd ${b[0]}"${T(b[2])}${BADGE_FX[b[2]] ? FXA([["flag", BADGE_FX[b[2]]]], 0) : ""}>${b[1]}</span>`).join("")}</div>
+  <div class="fhint">Click an <b>underlined value</b> or a badge to focus every view on peers like this one.</div>${p.bad ? `<div class="l-p">⚠ ${esc(p.bad)}</div>` : ""}</div>
+  ${window.plusDrawer ? plusDrawer(d) : ""}
+  <div class="sec2"><h4>IDENTITY</h4><div class="kv">
+    ${row("client", `<span class="flink"${FXA([["cl", p.cl]], 0)} title="Focus every view on ${esc(p.cl)} peers">${esc(p.cl)}</span>`)}${row("peer-id prefix", d.raw.peer_id_client ? `<code>${esc(d.raw.peer_id_client)}</code>` : null)}
+    ${row("decoded", d.pid ? `${esc(d.pid.style)} · code <b>${esc(d.pid.code)}</b> · v${esc(d.pid.version)}` : null)}
+    ${row("OS guess", d.os ? `<b class="flink"${p.os ? FXA([["os", p.os]], 0) : ""}>${esc(d.os)}</b> <span class="l-d">· ${esc(d.os_conf)} confidence</span><div class="l-d" style="font-size:11px">${esc(d.os_why)}</div>` : d.ping ? "<span class='l-d'>no ping reply, so no TTL to go on</span>" : "<span class='l-d'>waiting for a ping</span>")}
+    ${row("reverse DNS", p.host ? esc(p.host) : null)}
+  </div></div>
+  <div class="sec2"><h4>LOCATION</h4><div class="kv">
+    ${row("city", p.city ? esc(p.city) + (g.regionName ? ", " + esc(g.regionName) : "") + (g.zip ? " " + esc(g.zip) : "") : null)}
+    ${row("country", `<span class="flink"${FXA([["cc", p.cc]], 0)} title="Focus every view on peers in ${esc(p.co || p.cc)}"><span class="cc" style="color:var(--g)">${esc(p.cc)}</span> ${esc(p.co || "")}</span>${g.continent ? " · " + esc(g.continent) : ""}`)}
+    ${row("coordinates", p.lat != null ? `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}${p.approx ? " <span class='l-d'>(country centre, approx)</span>" : ""}` : null)}
+    ${row("time zone", g.timezone ? `${esc(g.timezone)} · their time <b>${esc(d.local_time || "")}</b>` : null)}
+    ${row("distance", p.dist != null ? `${km(p.dist)} <span class="l-d">(${fmtN(Math.round(p.dist * 0.621371))} mi)</span>` : null)}
+    ${row("bearing", p.brg != null ? `${p.brg.toFixed(1)}° ${compass(p.brg)} <span class="l-d">from ${esc(d.home && d.home.name || "you")}</span>` : null)}
+  </div><button class="dbtn" onclick="locatePeer()">◎ LOCATE ON GLOBE</button></div>
+  <div class="sec2"><h4>NETWORK</h4><div class="kv">
+    ${row("ISP", p.isp ? `<span class="flink"${FXA([["isp", p.isp]], 0)}>${esc(p.isp)}</span>` : null)}${row("organisation", esc(g.org))}${row("ASN", p.asn ? `<span class="flink"${FXA([["asn", p.asn]], 0)}>${esc(p.asn)}</span>` : null)}${row("AS name", esc(g.asname))}
+    ${row("network type", kind)}${row("IP version", "IPv" + d.ip_version)}
+    ${row("port", p.port + (d.default_port ? " <span class='l-y'>(classic 6881–6889 BitTorrent range)</span>" : ""))}
+    ${row("transport", esc(d.raw.connection || (p.utp ? "µTP" : "BT")))}${row("direction", p.fl.includes("I") ? "they connected to you (inbound)" : "you connected to them (outbound)")}
+    ${row("discovered via", `<span class="flink"${FXA([["src", p.src]], 0)}>${esc(p.src)}</span>`)}
+  </div></div>
+  <div class="sec2"><h4>LATENCY &amp; PHYSICS</h4><div class="kv">
+    ${row("ping", d.ping && d.ping.rtt != null ? `<span class="${latCls(d.ping.rtt)}">${d.ping.rtt} ms</span> <span class="l-d">(${esc(d.ping.method)}, ${fmtDur(Date.now() / 1000 - d.ping.t)} ago)</span>` : d.ping ? `<span class="l-p">${esc(d.ping.method)}</span> <span class="l-d">(ICMP blocked or filtered)</span>` : "pending")}
+    ${row("TTL", d.ping && d.ping.ttl != null ? d.ping.ttl + (d.hops != null ? ` <span class="l-d">→ started at ${d.ttl0}, ≈${d.hops} hops away</span>` : "") : null)}
+    ${row("light-speed limit", d.climit != null ? `${d.climit} ms round trip <span class="l-d">(fibre, straight line)</span>` : null)}
+    ${row("path efficiency", d.eff != null ? `${d.eff}% <span class="l-d">of the physical best</span>` : null)}
+  </div>${d.pings.length > 1 ? `<canvas class="spark" id="pingSpark" style="height:46px;margin-top:6px"></canvas>` : ""}</div>
+  <div class="sec2"><h4>TRANSFER</h4><div class="kv">
+    ${row("downloading", `<span class="dn">${fmtR(p.dl)}</span> <span class="l-d">peak ${fmtR(d.peak_dl)}</span>`)}
+    ${row("uploading", `<span class="up">${fmtR(p.ul)}</span> <span class="l-d">peak ${fmtR(d.peak_ul)}</span>`)}
+    ${row("got from them", fmtB(p.tdl))}${row("sent to them", fmtB(p.tul))}
+    ${row("their progress", `<span class="mini" style="width:90px"><i style="width:${p.pg * 100}%;background:${progColor(p.pg)}"></i></span>${pct(p.pg, 2)} <span class="l-d">of ${fmtB(d.torrent_size)}</span>`)}
+    ${row("their speed (est.)", est)}
+    ${row("relevance", d.raw.relevance != null ? pct(d.raw.relevance, 1) + " <span class='l-d'>of their pieces are ones you need</span>" : null)}
+    ${row("files", d.raw.files ? esc(d.raw.files) : null)}
+  </div><canvas class="spark" id="spdSpark" style="margin-top:6px"></canvas></div>
+  <div class="sec2"><h4>PROTOCOL FLAGS</h4><div class="flagl">${d.flags.length ? d.flags.map((f) => `<div><b>${esc(f.f)}</b>${esc(f.d)}</div>`).join("") : "<span class='l-d'>none</span>"}</div></div>
+  <div class="sec2"><h4>SESSION</h4><div class="kv">
+    ${row("torrent", esc(d.torrent))}${row("also sharing", d.other_torrents.length ? d.other_torrents.map(esc).join("<br>") : null)}
+    ${row("first seen", fmtDT(d.first_seen))}${row("connected", d.connected_since ? `${fmtDT(d.connected_since)} <span class="l-d">(${fmtDur(Date.now() / 1000 - d.connected_since)})</span>` : null)}
+    ${row("reconnects", d.reconnects)}
+  </div></div>
+  <div class="sec2"><details${rawOpen ? " open" : ""}><summary class="l-g" style="cursor:pointer;font-size:10.5px;letter-spacing:2px">RAW // qBittorrent + geo</summary>
+  <pre class="raw">${esc(JSON.stringify({ qbittorrent: d.raw, geo: d.geo }, null, 2))}</pre></details></div>`;
+  dr.scrollTop = scroll;
+  spark($("spdSpark"), d.hist.map((h) => h[1]), d.hist.map((h) => h[2]));
+  if ($("pingSpark")) spark($("pingSpark"), d.pings.map((x) => x[1] || 0), null, "#b48cff");
+}
+const BADGE_FX = { RC4: "rc4", HS: "hs", PLAIN: "plain", UTP: "utp", TCP: "tcp", IN: "in", OUT: "out", VPN: "vpn", DC: "dc", MOB: "mob", IPV6: "v6", SEED: "seed", FLAGGED: "flagged" };
+function locatePeer() { const p = drawerLast && drawerLast.peer; if (!p || p.lat == null) return; setView(4); flyTo(p.lon, p.lat, Math.max(G.zoom, 3)); pin(p.ip, 7000); }
+function spark(c, a, b, colA = "#4fc3f7", colB = "#ff8a65") {
+  if (!c) return; const r = c.getBoundingClientRect(), dpr = devicePixelRatio || 1; c.width = r.width * dpr; c.height = r.height * dpr;
+  const x = c.getContext("2d"); x.setTransform(dpr, 0, 0, dpr, 0, 0); const W = r.width, H = r.height;
+  const mx = Math.max(1, ...a, ...(b || [])); const n = Math.max(a.length, 2);
+  const line = (arr, col) => { x.strokeStyle = col; x.lineWidth = 1.4; x.beginPath(); arr.forEach((v, i) => { const px = i / (n - 1) * W, py = H - 4 - v / mx * (H - 12); i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke();
+    x.lineTo(W * (arr.length - 1) / (n - 1), H); x.lineTo(0, H); x.closePath(); x.globalAlpha = 0.12; x.fillStyle = col; x.fill(); x.globalAlpha = 1; };
+  line(a, colA); if (b) line(b, colB);
+  x.fillStyle = "#5d7f8e"; x.font = "9px " + mono(); x.fillText(b ? "peak " + fmtR(mx) : "max " + mx.toFixed(0) + " ms", 4, 10);
+}
+
+// ------------------------------------------------------------------ PEERS view
+let pSort = { k: "rate", asc: false }, pFilter = "all", pSearch = "";
+const PCOLS = [["ip", "IP:PORT", 0, 165, "c-IP"], ["host", "HOST", 0, 230, "c-HOST"], ["loc", "LOCATION", 0, 160, "c-LOCATION"], ["isp", "NETWORK", 0, 210, "c-NETWORK"],
+  ["cl", "CLIENT", 0, 175, "c-CLIENT"], ["link", "LINK", 0, 120, "c-LINK"], ["enc", "ENC", 0, 64, "c-ENC"], ["ping", "PING", 1, 72, "c-PING"], ["dist", "DIST", 1, 82, "c-DIST"],
+  ["dl", "↓", 1, 84, "c-DL"], ["ul", "↑", 1, 84, "c-UL"], ["pg", "HAS", 1, 92, "c-HAS"], ["age", "UP", 1, 70, "c-UP"], ["ts", "THREAT", 1, 76, "c-THREAT"]];
+let PW = (() => { try { return JSON.parse(localStorage.getItem("ss.pcols")) || {}; } catch (e) { return {}; } })();
+const pw = (c) => PW[c[0]] || c[3];
+function applyPW() {
+  const t = document.querySelector("#v5 table.pt"); if (!t) return;
+  t.querySelectorAll("col").forEach((col, i) => col.style.width = pw(PCOLS[i]) + "px");
+  t.style.width = PCOLS.reduce((a, c) => a + pw(c), 0) + "px";
+}
+function renderPeersView() {
+  const el = $("v5");
+  if (!el.dataset.init) {
+    el.innerHTML = `<div class="toolbar"><input id="pSearch" placeholder="filter: ip, city, isp, client, host…">
+      ${[["all", "ALL"], ["enc", "ENC"], ["plain", "PLAIN"], ["vpn", "VPN"], ["dc", "DC"], ["mob", "MOB"], ["utp", "UTP"], ["in", "IN"], ["active", "ACTIVE"]].map(([f, k]) => `<button class="chip${f === "all" ? " on" : ""}" data-pf="${f}"${T(k)}>${k === "UTP" ? "µTP" : k}</button>`).join("")}
+      <span id="pCount" class="l-d" style="margin-left:auto"></span><button class="btn" id="pReset" title="Reset column widths">↔ reset columns</button></div>
+      <div class="l-d" style="font-size:11px;margin:-4px 0 8px">Drag a column edge to resize it · double-click an edge to fit · click a country, network or client in a row to focus every view on it</div>
+      <div class="twrap"><table class="pt fixed"><colgroup>${PCOLS.map(() => "<col>").join("")}</colgroup><thead><tr>${PCOLS.map((c, i) => `<th data-s="${c[0]}" class="${c[2] ? "r" : ""}"${T(c[4])}>${c[1]}<span class="rg" data-i="${i}"></span></th>`).join("")}</tr></thead><tbody id="pBody"></tbody></table></div>`;
+    el.dataset.init = 1;
+    applyPW();
+    $("pSearch").oninput = (e) => { pSearch = e.target.value.toLowerCase(); renderPeersView(); };
+    $("pReset").onclick = () => { PW = {}; localStorage.removeItem("ss.pcols"); applyPW(); };
+    el.querySelectorAll("[data-pf]").forEach((b) => b.onclick = () => { pFilter = b.dataset.pf; el.querySelectorAll("[data-pf]").forEach((x) => x.classList.toggle("on", x === b)); renderPeersView(); });
+    el.querySelectorAll("th").forEach((th) => th.onclick = (e) => { if (e.target.classList.contains("rg")) return; const k = th.dataset.s; pSort = { k, asc: pSort.k === k ? !pSort.asc : false }; renderPeersView(); });
+    $("pBody").onclick = (e) => { const tr = e.target.closest("tr"); if (tr) openPeer(tr.dataset.h, tr.dataset.k); };
+    el.querySelectorAll(".rg").forEach((g) => {
+      g.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); const i = +g.dataset.i, c = PCOLS[i], x0 = e.clientX, w0 = pw(c); g.classList.add("drag");
+        const mv = (ev) => { PW[c[0]] = Math.max(40, Math.round(w0 + ev.clientX - x0)); applyPW(); };
+        const up = () => { g.classList.remove("drag"); removeEventListener("mousemove", mv); removeEventListener("mouseup", up); localStorage.setItem("ss.pcols", JSON.stringify(PW)); };
+        addEventListener("mousemove", mv); addEventListener("mouseup", up); };
+      g.ondblclick = (e) => { e.stopPropagation(); const i = +g.dataset.i; let mx = 50;
+        const m = document.createElement("span"); m.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap;font-size:11.5px"; document.body.appendChild(m);
+        for (const tr of $("pBody").rows) { const td = tr.cells[i]; if (!td) continue; m.innerHTML = td.innerHTML; mx = Math.max(mx, m.offsetWidth + 20); }
+        m.remove(); PW[PCOLS[i][0]] = Math.min(600, mx); applyPW(); localStorage.setItem("ss.pcols", JSON.stringify(PW)); };
+    });
+  }
+  el.querySelectorAll("th").forEach((th) => { th.classList.toggle("s", th.dataset.s === pSort.k); th.classList.toggle("asc", th.dataset.s === pSort.k && pSort.asc); });
+  let list = S.peers.filter((p) => {
+    if (fOn() && !fMatch(p)) return false;
+    if (pFilter === "enc" && !p.enc) return false; if (pFilter === "plain" && p.enc) return false; if (pFilter === "vpn" && !p.prx) return false;
+    if (pFilter === "dc" && !p.dc) return false; if (pFilter === "mob" && !p.mob) return false; if (pFilter === "utp" && !p.utp) return false;
+    if (pFilter === "in" && !p.fl.includes("I")) return false; if (pFilter === "active" && !rate(p)) return false;
+    if (pSearch) { const hay = [p.ip, p.host, p.city, p.co, p.cc, p.isp, p.asn, p.cl].join(" ").toLowerCase(); if (!hay.includes(pSearch)) return false; }
+    return true; });
+  const val = { ip: (p) => p.ip, host: (p) => p.host || "~", loc: (p) => (p.co || "") + (p.city || ""), isp: (p) => p.isp || "~", cl: (p) => p.cl, link: (p) => (p.utp ? 1 : 0) + (p.fl.includes("I") ? 2 : 0),
+    enc: (p) => p.enc, ping: (p) => p.ping == null ? 1e9 : p.ping, dist: (p) => p.dist == null ? 1e9 : p.dist, dl: (p) => p.dl, ul: (p) => p.ul, pg: (p) => p.pg, age: (p) => p.age, ts: (p) => p.ts || 0, rate: (p) => rate(p) };
+  const f = val[pSort.k] || val.rate;
+  list.sort((a, b) => { const x = f(a), y = f(b); const r = typeof x === "string" ? x.localeCompare(y) : x - y; return pSort.asc ? r : -r; });
+  $("pCount").textContent = `${list.length} of ${S.peers.length} connections${fOn() ? " · focus filter on" : ""}`;
+  const bdg = (k, cls, txt) => `<span class="bdg ${cls}"${T(k)}>${txt || k}</span>`;
+  $("pBody").innerHTML = list.map((p) => `<tr data-h="${esc(p.h)}" data-k="${esc(p.k)}" data-ip="${esc(p.ip)}"${focusIP === p.ip ? ' class="hl"' : ""}>
+    <td class="l-ip" title="${esc(p.ip)}:${p.port}">${esc(p.ip)}:${p.port}</td><td class="l-c" title="${esc(p.host || "no reverse DNS name")}">${esc(p.host || "")}</td>
+    <td title="${esc([p.city, p.rg, p.co].filter(Boolean).join(", "))}"><span class="l-g flink"${FXA([["cc", p.cc]], 0)}>${esc(p.cc)}</span> ${esc(p.city || p.co || "")}</td>
+    <td title="${esc(p.asn || "")}"><span class="flink"${p.isp ? FXA([["isp", p.isp]], 0) : ""}>${esc(p.isp || "")}</span>${p.prx ? bdg("VPN", "l-y") : p.dc ? bdg("DC", "l-o") : p.mob ? bdg("MOB", "l-c") : ""}${p.bad ? bdg("FLAGGED", "l-p", "⚠") : ""}</td>
+    <td title="${esc(p.cl)}"><span class="flink"${FXA([["cl", p.cl]], 0)}>${esc(p.cl)}</span></td><td class="l-d"><span${T(p.utp ? "UTP" : "TCP")}>${p.utp ? "µTP" : "TCP"}</span> <span${T(p.fl.includes("I") ? "IN" : "OUT")}>${p.fl.includes("I") ? "IN" : "OUT"}</span> ${p.src !== "incoming" ? `<span${T(p.src)}>${p.src}</span>` : ""}</td>
+    <td>${p.enc === 2 ? `<span class='l-g'${T("RC4")}>RC4</span>` : p.enc === 1 ? `<span class='l-y'${T("HS")}>HS</span>` : `<span class='l-p'${T("PLAIN")}>PLAIN</span>`}</td>
+    <td class="r ${latCls(p.ping)}">${p.ping != null ? p.ping + " ms" : "—"}</td><td class="r">${km(p.dist)}</td>
+    <td class="r dn">${p.dl ? fmtR(p.dl) : ""}</td><td class="r up">${p.ul ? fmtR(p.ul) : ""}</td>
+    <td class="r"><span class="mini"><i style="width:${p.pg * 100}%;background:${progColor(p.pg)}"></i></span>${(p.pg * 100).toFixed(0)}%</td><td class="r l-d">${fmtDur(p.age)}</td><td class="r">${p.ts ? `<span class="tsb ${p.ts >= 60 ? "hi" : p.ts >= 30 ? "md" : "lo"}">${p.ts}</span>` : "<span class='l-d'>·</span>"}</td></tr>`).join("");
+}
+
+// ------------------------------------------------------------------ SECURITY view
+let secTimer = null, secData = null;
+async function loadSec() {
+  clearTimeout(secTimer); if (view !== 6) return;
+  try { secData = await (await fetch("/api/security", { cache: "no-store" })).json(); renderSec(secData); } catch (e) {}
+  secTimer = setTimeout(loadSec, 2000);
+}
+async function secPost(d) {
+  let j = {};
+  try { const r = await fetch("/api/security", { method: "POST", headers: { "Content-Type": "application/json", "X-SwarmScope": "1" }, body: JSON.stringify(d) }); j = await r.json(); }
+  catch (e) { j = { error: "SwarmScope didn't answer." }; }
+  if (j.error) alert(j.error);
+  loadSec(); poll(); return j;
+}
+const CELL_FX = { INBOUND: "in", OUTBOUND: "out", UTP: "utp", IPV6: "v6", "VPN/PROXY": "vpn", DATACENTER: "dc", FLAGGED: "flagged", MOBILE: "mob" };
+const GRADE_COL = { A: "var(--g)", B: "#9dff3d", C: "var(--yellow)", D: "var(--orange)", F: "var(--pink)" };
+const ST_TXT = { pass: "✔ PASS", warn: "! WARN", fail: "✖ FAIL", info: "i INFO" };
+function tog(act, on, title, desc, extra = "") { return `<div class="toggle${on ? " on" : ""}" data-act="${act}"${extra}><span class="sw"></span><span class="tx"><b>${title}</b><div>${desc}</div></span></div>`; }
+const CHK_GROUP = { vpn: "CONNECTION & VPN", bind: "CONNECTION & VPN", ks: "CONNECTION & VPN", proxy: "CONNECTION & VPN",
+  enc: "PRIVACY & PEERS", anon: "PRIVACY & PEERS", disc: "PRIVACY & PEERS", ipf: "PRIVACY & PEERS", flagged: "PRIVACY & PEERS",
+  upnp: "ROUTER & PORTS", port: "ROUTER & PORTS", webaddr: "WEB UI", webupnp: "WEB UI", webhard: "WEB UI", webauth: "WEB UI", https: "WEB UI" };
+const CHK_ORDER = ["CONNECTION & VPN", "PRIVACY & PEERS", "ROUTER & PORTS", "WEB UI", "OTHER"];
+function renderSec(d) {
+  const el = $("v6");
+  if (document.activeElement && document.activeElement.tagName === "SELECT" && el.contains(document.activeElement)) return;
+  const sc = el.scrollTop, s = d.sec, a = s.audit, ks = d.ks, W = d.watchers || [], nowS = Date.now() / 1000;
+  const n = s.n || 0, encN = s.enc_full + s.enc_hs, ep = n ? encN / n : 0;
+  const order = { fail: 0, warn: 1, pass: 2, info: 3 };
+  const checks = a.checks.slice().sort((x, y) => order[x.status] - order[y.status] || y.w - x.w);
+  const todo = checks.filter((c) => c.status === "fail" || c.status === "warn").slice(0, 3);
+  const ad = ks.adapter;
+  const ksState = ks.tripped ? `<span class="l-p">TRIPPED</span> · ${esc(ks.reason)} · ${ks.stopped} torrent(s) stopped ${fmtDur(nowS - ks.trip_t)} ago`
+    : ks.armed ? `<span class="l-g">ARMED</span> for ${fmtDur(nowS - ks.armed_since)}` : `<span class="l-d">OFF: nothing stops your torrents if the VPN drops</span>`;
+  const vpnLine = ks.vpn_ok === true ? `<span class="dot" style="background:var(--g)"></span><span class="l-g">UP</span> · ${esc(ks.why)}`
+    : ks.vpn_ok === false ? `<span class="dot" style="background:var(--pink)"></span><span class="l-p">DOWN</span> · ${esc(ks.why)}` : `<span class="dot" style="background:#557"></span>unknown · ${esc(ks.why || "")}`;
+  const adOpts = [`<option value="">auto: qBittorrent's binding, else the first VPN adapter</option>`].concat((ks.adapters || []).map((x) =>
+    `<option value="${esc(x.name)}"${ks.iface === x.name ? " selected" : ""}>${esc(x.name)} · ${esc(x.desc)} · ${x.up ? "up" : "down"}</option>`)).join("");
+  const own = s.own_ip ? `${esc(s.own_ip)} · ${s.protected ? "<span class='l-g'>VPN / proxy</span>" : "<span class='l-p'>home ISP</span>"} · ${esc(s.own_isp || "")}` : "<span class='l-d'>not checked yet</span>";
+  const tile = (cls, big, label, sub, attrs, tip) => `<div class="stile ${cls}"${attrs}${tip ? TT(label, tip) : ""}><div class="b">${big}</div><div class="lb">${label}</div><div class="sb">${sub}</div></div>`;
+  const threatN = d.flagged.length + W.length;
+  const strip = `<div class="sstrip">
+    ${tile(a.grade === "A" || a.grade === "B" ? "ok" : a.grade === "C" ? "warn" : "bad", `<span style="color:${GRADE_COL[a.grade]}">${a.grade}</span>`, "POSTURE", `${a.score}/100 · ${a.fail} fail · ${a.warn} warn`, ` data-jump="sChk"`, "Weighted score from the checkup below: pass = full points, warn = half, fail = none. Click to jump to the checkup.")}
+    ${tile(!s.known ? "" : s.protected ? "ok" : "bad", !s.known ? "?" : s.protected ? "⛨" : "⚠", !s.known ? "SHIELD UNKNOWN" : s.protected ? "SHIELDED" : "EXPOSED", !s.known ? "public IP not checked yet" : s.protected ? "VPN for " + fmtDur(nowS - s.since) : "peers see your home ISP IP", ` data-jump="sProt"`, "Whether the public IP peers see belongs to a VPN / hosting network or to your home ISP.")}
+    ${tile(ks.tripped ? "bad" : ks.armed ? "ok" : "warn", ks.tripped ? "⚠" : ks.armed ? "ON" : "OFF", "KILL SWITCH", ks.tripped ? "tripped · torrents stopped" : ks.armed ? "armed for " + fmtDur(nowS - ks.armed_since) : "torrents keep going if the VPN drops", ` data-jump="sProt"`, GL.KS[1])}
+    ${tile(ep >= 0.5 ? "ok" : "warn", Math.round(ep * 100) + "%", "ENCRYPTED", `${s.plain} plaintext of ${n} peers`, s.plain ? FXA([["flag", "plain"]]) : "", "Share of connected peers using BitTorrent encryption. Click to see the plaintext ones.")}
+    ${tile(threatN ? "bad" : "ok", threatN, "THREATS", `${d.flagged.length} leech · ${W.length} watcher${W.length === 1 ? "" : "s"}`, ` data-jump="sThr"`, "Leech clients plus peers that behave like monitoring nodes. Click to jump to the list.")}
+  </div>`;
+  const fixFirst = todo.length ? `<div class="card fixfirst"><h4>◆ FIX THESE FIRST</h4>${todo.map((c) => `<div class="ff"><span class="st ${c.status}">${ST_TXT[c.status]}</span><b class="l-w">${esc(c.title)}</b>${c.fix ? `<span class="l-y">→ ${esc(c.fix)}</span>` : ""}</div>`).join("")}</div>` : "";
+  const ksCard = `<div class="card"><h4>◆ KILL SWITCH<span class="r">${ks.trips ? `<span class="l-d">${ks.trips} trip(s) this session</span>` : ""}</span></h4>
+      <button class="bigbtn ${ks.tripped ? "trip" : ks.armed ? "on" : ""}" data-act="arm">${ks.tripped ? "⚠ TRIPPED: TORRENTS STOPPED" : ks.armed ? "⛨ ARMED · CLICK TO DISARM" : "ARM KILL SWITCH"}</button>
+      <div class="ksl"><div>state</div><div>${ksState}${ks.tripped ? ` <button class="btn" data-act="reset" style="margin-left:6px">reset</button>` : ""}</div>
+        <div${TT("Watched adapter", "The network adapter SwarmScope checks every 2 s. If it goes down or disappears while armed, the kill switch trips.")} class="u">VPN adapter</div><div>${ad ? `<b class="l-w">${esc(ad.name)}</b> <span class="l-d">${esc(ad.desc || "")}</span>` : "<span class='l-d'>none found</span>"}</div>
+        <div>VPN</div><div>${vpnLine}</div>
+        <div>watch</div><div><select id="ksIface">${adOpts}</select></div></div>
+      ${tog("resume", ks.resume, "Restart torrents when the VPN is back", "After the VPN has been healthy for 15 s, start the torrents it stopped. Off = leave them stopped.")}
+      ${tog("checkip", ks.check_ip, "Also trip if the public IP stops looking like a VPN", d.geo ? "Catches a VPN that's connected but not routing traffic. Turn off if your VPN's IPs get misdetected." : "Needs geo lookups, which are off (--no-geo).")}
+      ${d.demo ? `<div style="margin-top:8px"><button class="btn ${d.demo_vpn ? "red" : ""}" data-act="sim">${d.demo_vpn ? "⚡ SIMULATE A VPN DROP" : "↺ RECONNECT THE VPN"}</button> <span class="l-d" style="font-size:11px">demo only</span></div>` : ""}
+      <div class="klog">${(ks.log || []).slice().reverse().slice(0, 30).map((x) => `<div><span class="l-t">${fmtT(x.t)}</span><span class="${x.level === "alert" ? "l-p" : x.level === "ok" ? "l-g" : "l-d"}">${esc(x.msg)}</span></div>`).join("") || "<span class='l-d'>no kill switch activity yet</span>"}</div>
+    </div>`;
+  const leakCard = `<div class="card"><h4>◆ PUBLIC IP &amp; LEAKS</h4>
+      <div class="ksl"><div>shield</div><div>${!s.known ? `<span class="l-d">${d.geo ? "public IP not checked yet" : "geo lookups are off (--no-geo)"}</span>` : s.protected ? `<span class="l-g">⛨ PROTECTED</span> for ${fmtDur(nowS - s.since)}` : `<span class="l-p">⚠ EXPOSED: peers see your home ISP</span>`}</div>
+        <div${TT("Public IP", "What every peer sees. Checked every 20 s while the kill switch is armed, every 5 min otherwise.")} class="u">public IP</div><div>${own}</div>
+        <div${TT("qBittorrent binding", "qBittorrent → Options → Advanced → Network interface. Bound to the VPN adapter, it can't send a byte outside the VPN.")} class="u">bound to</div><div>${s.iface ? `<span class="l-g">${esc(s.iface)}</span>` : `<span class="l-p">any adapter (not bound)</span>`}</div></div>
+      <div class="l-d sl">PUBLIC IP HISTORY · this session</div>
+      <div class="iph">${(d.ip_hist || []).map((x) => `<div><span class="l-t">${fmtT(x.t)}</span><b class="${x.prot ? "l-g" : "l-p"}">${esc(x.ip)}</b> <span class="l-d">${esc(x.isp || "?")}${x.city ? " · " + esc(x.city) : ""}</span> ${x.prot ? "<span class='bdg l-y'>VPN</span>" : "<span class='bdg l-p'>HOME</span>"}</div>`).join("") || "<span class='l-d'>no change yet</span>"}</div>
+      <div class="note">A leak is your real (home ISP) address reaching peers. Three layers stop it, strongest first:<br>1. <b class="l-w">Bind qBittorrent to the VPN adapter</b> (qBittorrent → Options → Advanced → Network interface).<br>2. <b class="l-w">Your VPN app's own kill switch</b> (NordVPN → Settings → Kill Switch).<br>3. <b class="l-w">SwarmScope's kill switch</b>, which stops torrents within ~2 s.</div>
+    </div>`;
+  const expCard = `<div class="card"><h4>◆ WHO CAN SEE YOU<span class="r l-d">${n} peers</span></h4>
+      <div class="shield"><span class="l-d">visible to</span> <b class="l-w">${n}</b> <span class="l-d">peers in</span> <b class="l-w">${s.countries}</b> <span class="l-d">countries on</span> <b class="l-w">${s.networks}</b> <span class="l-d">networks</span><br>
+        <span class="l-d">biggest network:</span> <span class="l-c">${esc((s.biggest || "—").toUpperCase())}</span></div>
+      <div class="l-d sl">TOP COUNTRIES · click to see those peers</div>${bars("exp", d.exposure, null, (k) => [["co", k]])}
+      <div class="cells" style="margin-top:10px">
+        ${[["INBOUND", s.inbound], ["OUTBOUND", s.outbound], ["VPN/PROXY", s.vpn], ["DATACENTER", s.dc], ["MOBILE", s.mobile], ["UTP", s.utp, "µTP"], ["IPV6", s.ipv6, "IPv6"], ["FLAGGED", s.flagged]]
+          .map(([k, v, lab]) => `<div class="cell"${T(k)}${v && CELL_FX[k] ? FXA([["flag", CELL_FX[k]]]) : ""}><b>${v}</b><span>${lab || k}</span></div>`).join("")}</div>
+    </div>`;
+  const encCard = `<div class="card"><h4>◆ ENCRYPTION<span class="r l-d">${n} peers</span></h4>
+      <div class="encrow">
+        <div class="ring" style="background:conic-gradient(var(--g) 0 ${ep * 360}deg, var(--pink) ${ep * 360}deg 360deg)"><div><span><b>${Math.round(ep * 100)}%</b><small>ENCRYPTED</small></span></div></div>
+        <div class="encl"><div${T("ENC")}${FXA([["flag", "enc"]])} class="u">🔒 ENCRYPTED</div><div class="sub"${T("RC4")}${FXA([["flag", "rc4"]])}>└ full stream (RC4)</div><div class="sub"${T("HS")}${FXA([["flag", "hs"]])}>└ handshake only</div><div${T("PLAIN")}${FXA([["flag", "plain"]])} class="u">🔓 PLAINTEXT</div></div>
+        <div class="encn"><div class="big l-w"${FXA([["flag", "enc"]])}>${encN}</div><div class="l-w"${FXA([["flag", "rc4"]])}>${s.enc_full}</div><div class="l-w"${FXA([["flag", "hs"]])}>${s.enc_hs}</div><div class="big l-w"${FXA([["flag", "plain"]])}>${s.plain}</div></div>
+      </div>
+      <div class="ebar"><i style="width:${ep * 100}%"></i></div>
+      <div class="l-d sl">PLAINTEXT PEERS BY CLIENT</div>${bars("plaincl", d.plain_by_client, null, (k) => [["flag", "plain"], ["cl", k]])}
+      <div class="note">Encryption hides what the traffic is from your ISP. It doesn't hide your IP from peers: that's the VPN's job.</div>
+    </div>`;
+  const prow = (p, extra) => `<div class="threat" data-ip="${esc(p.ip)}"><div><span class="l-ip" data-h="${esc(p.h)}" data-k="${esc(p.k)}">${esc(p.ip)}:${p.port}</span> <span class="l-w">${esc(p.cl)}</span><div class="l-d" style="font-size:11px">${esc([p.city, p.co].filter(Boolean).join(", "))} · ${esc(p.isp || "")}</div>${extra}</div><button class="btn red" data-act="ban" data-h="${esc(p.h)}" data-k="${esc(p.k)}">BAN</button></div>`;
+  const leechCard = `<div class="card"><h4>◆ LEECH CLIENTS<span class="r">${d.flagged.length ? `<button class="btn red" data-act="banall">BAN ALL ${d.flagged.length}</button>` : ""}</span></h4>
+      <p class="sub">Offline-downloader clients (Xunlei, QQ, Baidu…) that take and rarely give back, plus peers qBittorrent shadow-banned.</p>
+      ${d.flagged.map((p) => prow(p, `<div class="l-p" style="font-size:11px">${esc(p.bad)}</div>`)).join("") || `<div class="l-g" style="font-size:12px">✔ No leech clients connected right now.</div>`}
+      <div style="margin-top:8px">${tog("autoban", d.autoban, "Auto-ban leech clients", "Ban them the moment they connect. Off by default.")}</div>
+    </div>`;
+  const watchCard = `<div class="card"><h4>◆ WATCHERS<span class="r">${W.length ? `<button class="btn red" data-act="banw">BAN ALL ${W.length}</button>` : ""}</span></h4>
+      <p class="sub">Peers that behave like monitoring nodes: they sit on hosting networks, never send or take data (after ${fmtDur(d.idle_s)}), open several connections from one IP or keep reconnecting. Copyright-monitoring firms and swarm crawlers look like this. It's a heuristic: a stalled seedbox can look the same.</p>
+      ${W.map((p) => prow(p, `<div style="font-size:11px">${p.why.map((w) => `<div class="l-y">• ${esc(w)}</div>`).join("")}</div>`)).join("") || `<div class="l-g" style="font-size:12px">✔ No suspicious peers right now.</div>`}
+    </div>`;
+  const banCard = `<div class="card"><h4>◆ BAN HISTORY<span class="r l-d">${d.bans.length}</span></h4>
+      ${d.bans.slice(0, 14).map((b) => `<div style="font-size:11.5px;margin:2px 0"><span class="l-t">${fmtT(b.t)}</span><span class="l-w">${esc(b.ip)}</span> <span class="l-d">${esc(b.cl || "")} · ${esc(b.cc || "")} · ${b.auto ? "auto" : "manual"} · ${esc(b.reason)}</span></div>`).join("") || "<div class='l-d' style='font-size:11.5px'>nothing banned yet</div>"}
+      <div class="note">Undo a ban in qBittorrent: Options → Connection → IP Filtering → Manually banned IP addresses.</div></div>`;
+  const groups = {}; for (const c of checks) (groups[CHK_GROUP[c.id] || "OTHER"] = groups[CHK_GROUP[c.id] || "OTHER"] || []).push(c);
+  const chkCards = CHK_ORDER.filter((g) => groups[g]).map((g) => { const cs = groups[g], cnt = (st) => cs.filter((c) => c.status === st).length;
+    return `<div class="card"><h4>◆ ${g}<span class="r">${cnt("fail") ? `<span class="st fail">✖ ${cnt("fail")}</span> ` : ""}${cnt("warn") ? `<span class="st warn">! ${cnt("warn")}</span> ` : ""}<span class="st pass">✔ ${cnt("pass")}</span></span></h4>
+      ${cs.map((c) => `<div class="chk"><div><span class="st ${c.status}">${ST_TXT[c.status]}</span></div><div><div class="t">${esc(c.title)}${c.where ? `<small>${c.where === "here" ? "fix it in SwarmScope" : "change it in " + esc(c.where)}</small>` : ""}</div><div class="d">${esc(c.detail)}</div>${c.fix ? `<div class="f">→ ${esc(c.fix)}</div>` : ""}</div></div>`).join("")}</div>`; }).join("");
+  const TLC = { ks: "KILL SWITCH", ban: "BAN", ip: "PUBLIC IP" };
+  const timeline = (d.timeline || []).map((x) => `<div><span class="l-t">${fmtDT(x.t).slice(11)}</span><span class="tlk ${x.k}">${TLC[x.k] || x.k}</span><span class="${x.level === "alert" ? "l-p" : x.level === "ok" ? "l-g" : "l-w"}">${esc(x.msg)}</span></div>`).join("") || "<span class='l-d'>nothing yet: kill switch trips, bans and public IP changes show up here</span>";
+  const thrSc = $("sThr") ? $("sThr").scrollTop : 0;
+  el.innerHTML = `
+  <div class="seclay"><div class="secmain">
+  <h3 class="sect" style="margin-top:0">SECURITY // ${S && S.demo ? "demo swarm" : "live"}</h3><p class="sd">Hover anything underlined for what it means · click a tile, number or bar to jump to it or see those peers.</p>
+  ${strip}${fixFirst}
+  <h3 class="sect" id="sProt">PROTECTION // kill switch and leaks</h3><div class="sg2">${ksCard}${leakCard}</div>
+  <div id="privBox">${window.privHTML || ""}</div>
+  <h3 class="sect" id="sSee">EXPOSURE // who sees you and how</h3><div class="sg2">${expCard}${encCard}</div>
+  <h3 class="sect" id="sChk">CHECKUP // your qBittorrent settings</h3><p class="sd">Read from qBittorrent's preferences every minute. Nothing here changes your settings: each item says where to change it.</p>
+  <div class="sg2">${chkCards}</div>
+  <h3 class="sect">TIMELINE // security events this session</h3><div class="card tl">${timeline}</div>
+  </div><aside class="secthr" id="sThr">
+  <h3 class="sect" style="margin-top:0">THREATS <span class="l-d" style="letter-spacing:0;font-weight:400">· ${threatN ? `<span class="l-p">${d.flagged.length} leech · ${W.length} watcher${W.length === 1 ? "" : "s"}</span>` : "all clear"}</span></h3>
+  ${watchCard}${leechCard}${banCard}</aside></div>`;
+  el.scrollTop = sc; $("sThr").scrollTop = thrSc;
+  el.style.setProperty("--secvh", el.clientHeight + "px");
+  const sel = $("ksIface"); if (sel) sel.onchange = () => secPost({ action: "ks", iface: sel.value });
+}
+new ResizeObserver(() => $("v6").style.setProperty("--secvh", $("v6").clientHeight + "px")).observe($("v6"));
+$("v6").addEventListener("click", async (e) => {
+  const ip = e.target.closest(".l-ip[data-k]"); if (ip) { openPeer(ip.dataset.h, ip.dataset.k); return; }
+  const j = e.target.closest("[data-jump]"); if (j) { const t = $(j.dataset.jump); if (!t) return;
+    if (j.dataset.jump === "sThr" && getComputedStyle(t).position === "sticky") { t.classList.remove("flash"); void t.offsetWidth; t.classList.add("flash"); }
+    else t.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+  const b = e.target.closest("[data-act]"); if (!b || !secData) return;
+  const ks = secData.ks, act = b.dataset.act;
+  if (act === "arm") {
+    if (ks.tripped) return secPost({ action: "ks", reset: true });
+    if (!ks.armed && !confirm("Arm the kill switch?\n\nIf your VPN drops, SwarmScope will STOP every running torrent in qBittorrent" + (ks.resume ? ", then start them again once the VPN has been back for 15 seconds." : ". They stay stopped until you start them.") + "\n\nWatched adapter: " + (ks.adapter ? ks.adapter.name : "none found yet"))) return;
+    return secPost({ action: "ks", armed: !ks.armed });
+  }
+  if (act === "reset") return secPost({ action: "ks", reset: true });
+  if (act === "resume") return secPost({ action: "ks", resume: !ks.resume });
+  if (act === "checkip") return secPost({ action: "ks", check_ip: !ks.check_ip });
+  if (act === "sim") return secPost({ action: "simulate", vpn_up: !secData.demo_vpn });
+  if (act === "autoban") { if (!secData.autoban && !confirm("Turn on auto-ban?\n\nSwarmScope will ban every flagged leech client in qBittorrent as soon as it connects (and the ones connected now).")) return; return secPost({ action: "autoban", on: !secData.autoban }); }
+  if (act === "ban") { if (!confirm(`Ban ${b.dataset.k} in qBittorrent?`)) return; return secPost({ action: "ban", peers: [[b.dataset.h, b.dataset.k]] }); }
+  if (act === "banw") { const w = secData.watchers || []; if (!w.length || !confirm(`Ban all ${w.length} suspected watchers in qBittorrent?\n\nThis is a guess based on behaviour; you can undo bans in qBittorrent's IP filtering settings.`)) return; return secPost({ action: "ban", peers: w.map((p) => [p.h, p.k]) }); }
+  if (act === "banall") { if (!confirm(`Ban all ${secData.flagged.length} flagged peers in qBittorrent?`)) return; return secPost({ action: "ban", flagged: true }); }
+});
+
+// ------------------------------------------------------------------ bar lists with resizable label column
+let LW = (() => { try { return JSON.parse(localStorage.getItem("ss.lw")) || {}; } catch (e) { return {}; } })(), lwDrag = null;
+function bars(id, entries, desc, fxOf) {
+  entries = Array.isArray(entries) ? entries : Object.entries(entries || {});
+  if (!entries.length) return "<div class='l-d' style='font-size:11.5px'>no data yet</div>";
+  const mx = Math.max(1, ...entries.map((e) => e[1])), tot = entries.reduce((a, e) => a + e[1], 0) || 1;
+  return `<div class="bl" data-bl="${id}" style="--lw:${LW[id] || 150}px"><div class="grip" data-bl="${id}"${TT("Drag to resize", "Drag this line to widen or narrow the label column. Double-click to fit the longest label.")}></div>${entries.map(([k, v]) => {
+    const dsc = desc && (typeof desc === "function" ? desc(k) : desc[k]), fx = fxOf && v ? fxOf(k) : null;
+    return `<div class="hb"${fx ? FXA(fx) : ""}${TT(String(k), (dsc ? dsc + "\n\n" : "") + fmtN(v) + " · " + (v / tot * 100).toFixed(1) + "% of " + fmtN(tot) + (fx ? "\n\nClick: show these peers in every view" : ""))}><span class="l">${esc(k)}</span><span class="t"><i style="width:${v / mx * 100}%"></i></span><span class="v">${fmtN(v)}</span></div>`; }).join("")}</div>`;
+}
+document.addEventListener("mousedown", (e) => {
+  const g = e.target.closest && e.target.closest(".grip"); if (!g) return;
+  e.preventDefault(); const bl = g.parentElement, id = g.dataset.bl;
+  lwDrag = { id, x0: e.clientX, w0: LW[id] || 150, g }; g.classList.add("drag");
+});
+addEventListener("mousemove", (e) => {
+  if (!lwDrag) return; const w = clamp(Math.round(lwDrag.w0 + e.clientX - lwDrag.x0), 50, 520); LW[lwDrag.id] = w;
+  document.querySelectorAll(`.bl[data-bl="${lwDrag.id}"]`).forEach((b) => b.style.setProperty("--lw", w + "px"));
+});
+addEventListener("mouseup", () => { if (!lwDrag) return; lwDrag.g.classList.remove("drag"); lwDrag = null; localStorage.setItem("ss.lw", JSON.stringify(LW)); });
+document.addEventListener("dblclick", (e) => {
+  const g = e.target.closest && e.target.closest(".grip"); if (!g) return;
+  const bl = g.parentElement; let mx = 60;
+  bl.querySelectorAll(".hb .l").forEach((l) => { const s = document.createElement("span"); s.textContent = l.textContent; s.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap;font-size:11.5px"; document.body.appendChild(s); mx = Math.max(mx, s.offsetWidth + 8); s.remove(); });
+  LW[g.dataset.bl] = Math.min(520, mx); bl.style.setProperty("--lw", LW[g.dataset.bl] + "px"); localStorage.setItem("ss.lw", JSON.stringify(LW));
+});
+
+// ------------------------------------------------------------------ ACHIEVEMENTS view
+const TIER_CLS = ["bronze", "silver", "gold", "platinum", "diamond"];
+// tier emblems: each tier has its own shape (medal, shield, laurel shield, winged crest, gem) as well as its own colour
+const EMB_PAL = [["eB", "#4a2508", "#3a1c06"], ["eS", "#3c4852", "#26303a"], ["eG", "#6b4a00", "#5a3d00"], ["eP", "#1d5a7a", "#174a66"], ["eD", "#3a3f9a", "#3b2f98"]];
+function emblem(lvl, size = 44, locked = false) {
+  lvl = clamp(lvl | 0, 0, 4);
+  const [g, st, dt] = locked ? [null, "#2f4d58", "#2f4d58"] : EMB_PAL[lvl], F = locked ? "#0e1f26" : `url(#${g})`, hi = locked ? "none" : "rgba(255,255,255,.45)";
+  const SH = "M24 3 42 9.5V25c0 12-8 20-18 24C14 45 6 37 6 25V9.5z";
+  let b;
+  if (lvl === 0) b = `<path d="M14 1h8l4 13-7 3z" fill="${locked ? F : "#9c3420"}" stroke="${st}"/><path d="M34 1h-8l-4 13 7 3z" fill="${locked ? F : "#b8432a"}" stroke="${st}"/>
+    <circle cx="24" cy="32" r="16.5" fill="${F}" stroke="${st}" stroke-width="1.6"/><circle cx="24" cy="32" r="12.2" fill="none" stroke="${hi}" stroke-width="1.2"/>
+    <path d="M17.5 35.5 24 29l6.5 6.5" fill="none" stroke="${dt}" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+  else if (lvl === 1) b = `<path d="${SH}" fill="${F}" stroke="${st}" stroke-width="1.6"/><path d="M24 7.2 38.6 12.4V25c0 9.8-6.4 16.4-14.6 19.8" fill="none" stroke="${hi}" stroke-width="1.2"/>
+    <path d="M15.5 24 24 17.5l8.5 6.5M15.5 33 24 26.5l8.5 6.5" fill="none" stroke="${dt}" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+  else if (lvl === 2) { const leaf = (x, y, r) => `<ellipse cx="${x}" cy="${y}" rx="2.1" ry="4.2" transform="rotate(${r} ${x} ${y})" fill="${locked ? F : "#e0b52e"}" stroke="${st}" stroke-width=".8"/>`;
+    b = `${[[5.5, 37, -35], [3.6, 29, -12], [4.6, 21, 10], [8, 14, 30]].map(([x, y, r]) => leaf(x, y, r) + leaf(48 - x, y, -r)).join("")}
+    <path d="M24 6 39 11.6V25c0 10-6.7 17-15 20.6C15.7 42 9 35 9 25V11.6z" fill="${F}" stroke="${st}" stroke-width="1.6"/>
+    <path d="M24 16.5l2.6 5.6 6.1.6-4.6 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6-4.6-4.1 6.1-.6z" fill="${locked ? "none" : "#fff6c8"}" stroke="${dt}" stroke-width="1.3" stroke-linejoin="round"/>`; }
+  else if (lvl === 3) b = `<path d="M13 17C6 16 2 20 .8 27c4-1.2 7 0 9 2-3 1-5 3-6 6.5 4-1.2 7-1 9.5 1z" fill="${F}" stroke="${st}" stroke-width="1.2"/>
+    <path d="M35 17c7-1 11 3 12.2 10-4-1.2-7 0-9 2 3 1 5 3 6 6.5-4-1.2-7-1-9.5 1z" fill="${F}" stroke="${st}" stroke-width="1.2"/>
+    <path d="M24 5 37.5 12.8v15.6L24 36.2 10.5 28.4V12.8z" fill="${F}" stroke="${st}" stroke-width="1.6"/>
+    <path d="M16.5 27.5V17.8l4 4L24 15.5l3.5 6.3 4-4v9.7z" fill="${locked ? "none" : "#effdff"}" stroke="${dt}" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="M24 39.5l3.2 4.2-3.2 4.3-3.2-4.3z" fill="${F}" stroke="${st}"/>`;
+  else b = `<path d="M13 5h22l11 13.5L24 49 2 18.5z" fill="${F}" stroke="${st}" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M2 18.5h44M13 5l6.2 13.5L24 49l4.8-30.5L35 5M19.2 18.5 24 5l4.8 13.5" fill="none" stroke="${locked ? st : "rgba(255,255,255,.7)"}" stroke-width="1"/>
+    ${locked ? "" : `<path d="M41 1.5v6M38 4.5h6" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/>`}`;
+  return `<svg class="emb ${locked ? "lk" : "l" + lvl}" width="${size}" height="${Math.round(size * 52 / 48)}" viewBox="0 0 48 52">${b}</svg>`;
+}
+const lvlOf = (f, i) => (f.tiers[i] && f.tiers[i].level != null ? f.tiers[i].level : i);
+function embOf(f, i, size) { return i < 0 ? emblem(lvlOf(f, 0), size, true) : emblem(lvlOf(f, i), size); }
+let achData = null, achCat = "ALL", achShow = "all", achOpen = null, achTimer = null;
+async function loadAch() {
+  clearTimeout(achTimer); if (view !== 7) return;
+  try { achData = await (await fetch("/api/achievements", { cache: "no-store" })).json(); renderAch(); if (achOpen) renderAchModal(); } catch (e) {}
+  achTimer = setTimeout(loadAch, 4000);
+}
+function fmtUnit(v, u) {
+  if (v == null) return "—";
+  return { bytes: fmtB, rate: fmtR, dur: fmtDur, km: km, ms: (x) => (+x).toFixed(1) + " ms", pct: (x) => (+x).toFixed(1) + "%", ratio: (x) => (+x).toFixed(2) }[u]?.(v) ?? fmtN(v);
+}
+
+function latestAch(a) {
+  const got = [];
+  for (const f of a.families) f.tiers.forEach((t, i) => { if (t.rec) got.push({ f, t, i }); });
+  got.sort((x, y) => y.t.rec.t - x.t.rec.t);
+  const top = got.slice(0, 8);
+  const ago = (t) => { const d = Date.now() / 1000 - t; return d < 60 ? "just now" : d < 3600 ? Math.floor(d / 60) + " min ago" : d < 86400 ? Math.floor(d / 3600) + " h ago" : fmtDT(t).slice(0, 10); };
+  return `<h3 class="sect">LATEST ACHIEVEMENTS <span class="l-d" style="letter-spacing:0;font-weight:400">· newest first</span></h3>
+    <div class="latest">${top.map(({ f, t, i }) => `<div class="lach" data-id="${f.id}">${emblem(lvlOf(f, i), 34)}<div style="min-width:0">
+      <div class="n">${esc(f.name)}</div><div class="c">${esc(t.name.toUpperCase())} · ${ago(t.rec.t)}</div>
+      <div class="d">${esc(t.desc)}</div>${t.rec.conn && t.rec.conn.ip ? `<div class="v">via ${esc(t.rec.conn.ip)}${t.rec.conn.city ? " · " + esc(t.rec.conn.city) : ""}</div>` : ""}</div></div>`).join("")
+      || `<div class="l-d" style="padding:10px 2px">Nothing unlocked yet. Leave it running and they'll show up here.</div>`}</div>`;
+}
+function renderAch() {
+  const a = achData; if (!a) return;
+  const s = a.summary, r = s.rank, el = $("v7"), sc = el.scrollTop;
+  const cats = ["ALL"].concat([...new Set(a.families.map((f) => f.cat))]);
+  let fams = a.families.filter((f) => achCat === "ALL" || f.cat === achCat);
+  if (achShow === "got") fams = fams.filter((f) => f.got); else if (achShow === "todo") fams = fams.filter((f) => f.got < f.tiers.length);
+  const complete = a.families.filter((f) => f.got === f.tiers.length).length;
+  const rp = r.next_at ? (r.points - r.floor) / (r.next_at - r.floor) : 1;
+  const card = (f) => {
+    const top = f.got ? f.tiers[f.got - 1] : null, nx = f.next, single = f.tiers.length === 1;
+    const prog = nx && f.pct != null ? `<div class="pbar"><i style="width:${(f.pct * 100).toFixed(1)}%"></i></div><div class="pv"><span>${f.mode === "min" ? "best " : ""}${esc(f.value_s || "0")}</span><span>${f.mode === "min" ? "≤ " : ""}${esc(nx.goal_s)}</span></div>` : "";
+    return `<div class="ach${f.got ? "" : " none"}" data-id="${f.id}">${embOf(f, f.got - 1, 46)}<div style="min-width:0">
+      <div class="c">${esc(f.cat.toUpperCase())} · ${single ? "ONE TIER · DIAMOND" : top ? `${esc(top.name.toUpperCase())} · ${f.got} / ${f.tiers.length}` : `0 / ${f.tiers.length}`}</div><div class="n">${esc(f.name)}</div>
+      <div class="nx">${nx ? `<b class="l-w">Next · ${esc(nx.name)}:</b> ${esc(nx.desc)}` : `<span class="l-g">★ complete</span> · ${esc(top.desc)}`}</div>
+      ${prog}<div class="pips">${f.tiers.map((t, i) => `<i class="${t.rec ? TIER_CLS[lvlOf(f, i)] : ""}"></i>`).join("")}</div>
+      ${top ? `<div class="w">★ ${fmtDT(top.rec.t)}</div>` : ""}</div></div>`;
+  };
+  let grid;
+  if (achCat === "ALL") grid = cats.slice(1).map((c) => { const fs = fams.filter((f) => f.cat === c); return fs.length ? `<h3 class="sect">${esc(c.toUpperCase())} <span class="l-d" style="letter-spacing:0;font-weight:400">· ${fs.reduce((x, f) => x + f.got, 0)} / ${fs.reduce((x, f) => x + f.tiers.length, 0)} tiers</span></h3><div class="agrid">${fs.map(card).join("")}</div>` : ""; }).join("");
+  else grid = `<div class="agrid" style="margin-top:12px">${fams.map(card).join("")}</div>`;
+  el.innerHTML = `<div class="card"><div class="rankcard"><div class="hex rankhex ${TIER_CLS[Math.min(4, Math.floor((r.level - 1) / 1.6))]}">${r.level}</div>
+      <div><div class="l-d" style="font-size:10.5px;letter-spacing:2px">YOUR RANK · LEVEL ${r.level} / ${a.ranks.length}</div><div class="rank-n">${esc(r.name.toUpperCase())}</div>
+      <div class="pbar" style="height:7px;margin-top:8px"><i style="width:${(rp * 100).toFixed(1)}%;background:var(--yellow)"></i></div>
+      <div class="pv"><span><b class="l-w">${fmtN(r.points)}</b> points</span><span>${r.next ? `${fmtN(r.next_at - r.points)} to <b class="l-w">${esc(r.next)}</b>` : "max rank"}</span></div></div></div>
+      <div class="tiers"><span class="l-d">TIERS:</span>${a.tier_names.map((t, i) => `<span>${emblem(i, 22)}${t} · ${a.tier_points[i]} pts</span>`).join("")}
+      <span class="l-d u"${TT("Ranks", a.ranks.map((x) => x[1] + ": " + fmtN(x[0]) + " pts").join("\n"))}>all ranks</span></div></div>
+    <div class="asum"><div><b>${s.unlocked} / ${s.total}</b><span>TIERS UNLOCKED</span><div class="bar"><i style="width:${s.unlocked / s.total * 100}%;background:var(--yellow)"></i></div></div>
+      <div><b>${complete} / ${a.families.length}</b><span>ACHIEVEMENTS MAXED</span></div>
+      <div><b>${s.regions} / ${s.regions_total}</b><span>REGIONS UNLOCKED</span><div class="bar"><i style="width:${s.regions / s.regions_total * 100}%"></i></div></div>
+      <div><b>${s.continents} / 6</b><span>CONTINENTS</span></div><div><b>${fmtN(s.unique)}</b><span>UNIQUE PEERS · since ${fmtDT(a.since).slice(0, 10)}</span></div></div>
+    ${window.chalHTML ? chalHTML() : ""}
+    ${latestAch(a)}
+    <div class="toolbar" style="margin-top:12px">${cats.map((c) => `<button class="chip${c === achCat ? " on" : ""}" data-cat="${esc(c)}">${esc(c.toUpperCase())}</button>`).join("")}
+      <span style="margin-left:auto"></span>${[["all", "SHOW ALL"], ["got", "UNLOCKED"], ["todo", "NOT MAXED"]].map(([k, t]) => `<button class="chip${k === achShow ? " on" : ""}" data-show="${k}">${t}</button>`).join("")}</div>
+    <div class="l-d" style="font-size:11px">Click any achievement for every tier, when you got it and the connection that did it.</div>
+    ${grid}
+    <h3 class="sect">REGIONS UNLOCKED // first connection from each country</h3>
+    <div class="twrap"><table class="pt"><thead><tr><th>#</th><th>CC</th><th>COUNTRY</th><th>CONTINENT</th><th>FIRST SEEN</th><th>CONNECTION</th><th>CITY</th><th>CLIENT</th><th>TORRENT</th></tr></thead><tbody>
+    ${a.regions.slice().reverse().map((x) => `<tr data-flycc="${esc(x.cc)}" title="Click to fly to ${esc(x.name)} on the globe"><td class="l-y">#${x.n}</td><td class="l-g">${esc(x.cc)}</td><td class="l-w">${esc(x.name)}</td><td class="l-d">${esc(x.ct || "")}</td><td>${fmtDT(x.t)}</td>
+      <td class="l-ip">${esc(x.conn && x.conn.ip)}${x.conn && x.conn.port ? ":" + x.conn.port : ""}</td><td>${esc(x.conn && x.conn.city || "")}</td><td>${esc(x.conn && x.conn.client || "")}</td><td class="l-d">${esc(x.torrent || "")}</td></tr>`).join("") || `<tr><td colspan="9" class="l-d">no regions yet</td></tr>`}
+    </tbody></table></div>`;
+  el.scrollTop = sc;
+}
+$("v7").addEventListener("click", (e) => {
+  const c = e.target.closest("[data-cat]"); if (c) { achCat = c.dataset.cat; return renderAch(); }
+  const sh = e.target.closest("[data-show]"); if (sh) { achShow = sh.dataset.show; return renderAch(); }
+  const a = e.target.closest(".ach[data-id], .lach[data-id]"); if (a) { achOpen = a.dataset.id; renderAchModal(); $("modal").classList.add("on"); }
+});
+function renderAchModal() {
+  const f = achData && achData.families.find((x) => x.id === achOpen); if (!f) return;
+  const top = f.got ? f.tiers[f.got - 1] : null, earned = f.tiers.filter((t) => t.rec).reduce((a, t) => a + t.points, 0);
+  const conn = (c) => !c ? "" : `<div class="kv">
+    <div>connection</div><div><span class="l-ip flink" data-conn-ip="${esc(c.ip)}" title="Open this connection's details, if it's still connected">${esc(c.ip)}${c.port ? ":" + c.port : ""}</span>${c.lat != null ? ` <button class="btn" data-fly="${c.lat},${c.lon}" data-ip="${esc(c.ip)}" style="margin-left:6px;padding:1px 7px">◎ show on globe</button>` : ""}</div>
+    ${c.host ? `<div>host</div><div class="l-c">${esc(c.host)}</div>` : ""}
+    <div>location</div><div>${esc([c.city, c.region, c.country].filter(Boolean).join(", ") || c.cc || "—")}${c.dist != null ? ` <span class="l-d">· ${km(c.dist)} away</span>` : ""}</div>
+    <div>client</div><div>${esc(c.client || "—")}</div>${c.isp ? `<div>network</div><div>${esc(c.isp)}</div>` : ""}</div>`;
+  $("modalBox").innerHTML = `<button class="x" onclick="closeModal()">✕</button>
+    <div class="mhead">${embOf(f, f.got - 1, 66)}<div>
+      <div class="l-d" style="font-size:10.5px;letter-spacing:2px">${esc(f.cat.toUpperCase())} · ${top ? esc(top.name.toUpperCase()) + " · " : ""}TIER ${f.got} OF ${f.tiers.length} · ${earned} PTS EARNED</div>
+      <div class="rank-n" style="font-size:24px">${esc(f.name)}</div>
+      <div class="l-d" style="font-size:12px;margin-top:2px">${esc(f.how)}</div></div></div>
+    <div class="kv" style="margin-bottom:10px"><div>your best so far</div><div><b>${esc(f.value_s || "—")}</b></div>
+      ${f.next ? `<div>next tier</div><div>${esc(f.next.name)}: ${esc(f.next.desc)}${f.pct != null ? ` <span class="l-d">(${(f.pct * 100).toFixed(0)}% there)</span>` : ""}</div>` : `<div>status</div><div class="l-g">★ every tier unlocked</div>`}</div>
+    ${f.tiers.map((t, i) => `<div class="tierrow">${emblem(lvlOf(f, i), 38, !t.rec)}
+      <div><div class="g">${esc(t.name)} · ${esc(t.desc)}</div>
+        ${t.rec ? `<div class="l-y" style="font-size:11.5px;margin-top:3px">★ unlocked ${fmtDT(t.rec.t)}${t.rec.value != null ? ` <span class="l-d">· value then: ${esc(fmtUnit(t.rec.value, f.unit))}</span>` : ""}</div>
+          ${t.rec.torrent ? `<div class="kv" style="margin-top:4px"><div>torrent</div><div>${esc(t.rec.torrent)}</div></div>` : ""}${conn(t.rec.conn)}`
+        : `<div class="l-d" style="font-size:11.5px;margin-top:3px">locked${f.value_s != null ? ` · you're at ${esc(f.value_s)}` : ""}</div>`}</div>
+      <div class="pt">${t.points} pts</div></div>`).join("")}`;
+}
+function closeModal() { achOpen = null; $("modal").classList.remove("on"); }
+$("modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); const ip = e.target.closest(".l-ip"); if (ip) { /* connection may be long gone */ } });
+
+// ------------------------------------------------------------------ NERDS view
+let nerdTimer = null, nerdLast = null;
+async function loadNerds() {
+  clearTimeout(nerdTimer); if (view !== 8) return;
+  try { const n = await (await fetch("/api/nerds", { cache: "no-store" })).json(); nerdLast = n; if (!lwDrag) renderNerds(n); } catch (e) {}
+  nerdTimer = setTimeout(loadNerds, 2000);
+}
+function kv(rows) { return `<div class="kv">${rows.map(([k, v, d]) => `<div${d ? TT(k, d) + ' class="u"' : ""}>${k}</div><div>${v == null || v === "" ? "—" : v}</div>`).join("")}</div>`; }
+const yes = (b) => b == null ? "—" : b ? "on" : "off";
+const STATES = { D: ["downloading", "D · They unchoked you and you're downloading from them."], d: ["want, but choked", "d · You want their pieces but they're not sending (choked you)."],
+  U: ["uploading", "U · You unchoked them and you're uploading to them."], u: ["they want, choked", "u · They want your pieces but you're not sending (you choked them)."],
+  K: ["unchoked, not wanted", "K · They'd send to you, but they have nothing you need."], "?": ["unchoked, not interested", "? · You'd send to them, but they don't want anything."],
+  O: ["optimistic unchoke", "O · A random peer you're uploading to, to discover faster partners."], S: ["snubbed", "S · They haven't sent you anything in a while."] };
+const OS_DESC = { Windows: "Initial TTL 128.", "Android": "Initial TTL 64 on a mobile network or an Android client.", macOS: "Initial TTL 64 plus a Mac-leaning client (µTorrent/BitTorrent, Folx, Transmission).",
+  Linux: "Initial TTL 64 plus a Linux-leaning client (rTorrent, Deluge, aria2, qBittorrent…).", "Linux server": "Initial TTL 64 on a datacenter network: seedboxes.",
+  "Linux / Unix": "Initial TTL 64; client gives no further hint.", "Network device / BSD": "Initial TTL 255." };
+const SRC_DESC = { tracker: GL.tracker[1], DHT: GL.DHT[1], PEX: GL.PEX[1], LSD: GL.LSD[1], incoming: GL.incoming[1] };
+function renderNerds(n) {
+  const e = n.engine, q = n.qb, w = n.swarm, pr = n.prefs || {}, tp = n.torrent.props || {}, el = $("v8"), sc = el.scrollTop;
+  const TRS = { 0: "disabled", 1: "not contacted", 2: "working", 3: "updating", 4: "not working" };
+  const sec = S && S.sec || {}, tr = S && S.transfer || {}, enc = sec.n ? (sec.enc_full + sec.enc_hs) / sec.n : null;
+  const kpi = (v, label, d, fx) => `<div class="kpi"${fx ? FXA(fx) : ""}${TT(label, d + (fx ? "\n\nClick: show these peers in every view" : ""))}><b>${v}</b><span>${label}</span></div>`;
+  const edges = [0, 25, 50, 75, 100, 150, 200, 300, 500, 1e9], cnt = new Array(edges.length - 1).fill(0);
+  for (const v of w.pings || []) for (let i = 0; i < cnt.length; i++) if (v >= edges[i] && v < edges[i + 1]) { cnt[i]++; break; }
+  const hmx = Math.max(1, ...cnt);
+  const hist = `<div class="hist">${cnt.map((v, i) => { const lab = i === cnt.length - 1 ? "500+" : edges[i] + "–" + edges[i + 1]; return `<div${TT(lab + " ms", v + " peers answered in " + lab + " ms")}>${v ? `<small>${v}</small>` : ""}<i style="height:${v / hmx * 100}%"></i><em>${i === cnt.length - 1 ? "500+" : edges[i]}</em></div>`; }).join("")}</div><div class="l-d" style="font-size:10px;text-align:right">round-trip time, ms</div>`;
+  el.innerHTML = `<div id="insBox">${window.insHTML || ""}</div>
+  <h3 class="sect">AT A GLANCE</h3><p class="sd">${n.torrent.name ? "Torrent: " + esc(n.torrent.name) : "All active torrents"} · hover any number or underlined label for what it means.</p>
+  <div class="kpis">
+    ${kpi(fmtN(w.n), "PEERS CONNECTED", "Peers connected right now for the torrent(s) you're looking at.")}
+    ${kpi(fmtN(sec.countries), "COUNTRIES", "Countries those peers are in right now.")}
+    ${kpi(enc == null ? "—" : Math.round(enc * 100) + "%", "ENCRYPTED", "Share of connected peers using BitTorrent encryption (full stream or handshake).", [["flag", "enc"]])}
+    ${kpi(w.ping_p50 != null ? w.ping_p50 + " ms" : "—", "MEDIAN PING", "Half the peers that answered a ping did so faster than this.")}
+    ${kpi(km(w.dist_p50), "MEDIAN DISTANCE", "Half the peers are closer than this to your --home location.")}
+    ${kpi(fmtR(tr.dl), "DOWNLOAD NOW", "Total download speed across all torrents.")}
+    ${kpi(fmtR(tr.ul), "UPLOAD NOW", "Total upload speed across all torrents.")}
+    ${kpi(q.global_ratio ?? "—", "ALL-TIME RATIO", "Everything you've uploaded divided by everything you've downloaded, all-time.")}
+  </div>
+  <h3 class="sect">THE SWARM</h3><p class="sd">How you're connected to the peers, how you found them and who's trading with whom.</p>
+  <div class="ngrid">
+    <div class="np"><h4>◆ CONNECTION MIX<span class="r l-d">${w.n} peers</span></h4><p class="sub">Transport, IP version and who dialled whom.</p>
+      ${bars("mix", [["TCP", w.tcp], ["µTP (UDP)", w.utp], ["IPv4", w.v4], ["IPv6", w.v6], ["inbound", w.inc], ["outbound", w.n - w.inc]], { "TCP": GL.TCP[1], "µTP (UDP)": GL.UTP[1], "IPv6": GL.IPV6[1], "IPv4": "Connected over classic IPv4.", inbound: GL.IN[1], outbound: GL.OUT[1] }, (k) => [["flag", { "TCP": "tcp", "µTP (UDP)": "utp", IPv4: "v4", IPv6: "v6", inbound: "in", outbound: "out" }[k]]])}</div>
+    <div class="np"><h4>◆ HOW PEERS WERE FOUND</h4><p class="sub">Where each connected peer came from.</p>${bars("src", Object.entries(w.src || {}).sort((a, b) => b[1] - a[1]), SRC_DESC, (k) => [["src", k]])}</div>
+    <div class="np"><h4>◆ WHO'S TRADING</h4><p class="sub">BitTorrent choke / interest state of each connection.</p>
+      ${bars("states", Object.entries(w.states || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => [STATES[k] ? STATES[k][0] : k, v]), (k) => { const s = Object.values(STATES).find((x) => x[0] === k); return s && s[1]; })}</div>
+    <div class="np"><h4>◆ PEER COMPLETENESS</h4><p class="sub">Seeds have the whole torrent; leechers are still downloading.</p>
+      ${bars("seeds", [["seeds", w.seeds], ["leechers", w.n - w.seeds]], { seeds: GL.SEED[1], leechers: "Still downloading: they need pieces." }, (k) => [["flag", k === "seeds" ? "seed" : "leech"]])}
+      ${kv([["average peer progress", pct(w.avg_pg), "Mean of how much of the torrent each connected peer has."], ["top 10 peers' share of your download", pct(w.top10), "How much of your current download speed comes from your 10 fastest peers."], ["Gini (download inequality)", w.gini, "0 = every peer sends you the same amount, 1 = one peer sends everything."]])}</div>
+    <div class="np"><h4>◆ CHURN<span class="r l-d">last 5 min</span></h4><p class="sub">How fast connections come and go.</p>
+      ${kv([["connects / min", w.conn_min, "New peer connections per minute, averaged over 5 minutes."], ["disconnects / min", w.disc_min, "Closed connections per minute, averaged over 5 minutes."], ["session length (median)", fmtDur(w.sess_p50), "Half of closed connections lasted less than this."], ["session length (90th %)", fmtDur(w.sess_p90), "90% of closed connections lasted less than this."]])}</div>
+  </div>
+  <h3 class="sect">WHO THEY ARE</h3><p class="sd">Operating systems, programs, networks and ports. Drag the thin line in a list to make the labels wider.</p>
+  <div class="ngrid">
+    <div class="np"><h4>◆ OS FINGERPRINT<span class="r l-d">${(w.os || []).reduce((a, x) => a + x[1], 0)} peers</span></h4><p class="sub">Initial TTL of the ping reply (64 Unix-like, 128 Windows, 255 devices) combined with the client program and network type. A guess: hover a row for how it's made. ${w.os_none ? w.os_none + " peers didn't answer a ping." : ""}</p>
+      ${bars("os", w.os || [], OS_DESC, (k) => [["os", k]])}</div>
+    <div class="np"><h4>◆ CLIENTS<span class="r l-d">name + version</span></h4><p class="sub">The torrent program each peer reports.</p>${bars("clients", w.clients, null, (k) => [["cl", k]])}</div>
+    <div class="np"><h4>◆ NETWORKS<span class="r l-d">top ASNs</span></h4><p class="sub">Autonomous systems: the ISP or company that owns each peer's IP block.</p>${bars("asn", w.asn, null, (k) => [["asn", k]])}</div>
+    <div class="np"><h4>◆ LISTENING PORTS</h4><p class="sub">The port each peer listens on. 6881–6889 is the old default range.</p>${bars("ports", (w.ports || []).map(([p, c]) => [String(p), c]), null, (k) => [["port", k]])}
+      ${kv([["peers on 6881–6889", w.bt_ports, "Peers still using the classic BitTorrent ports, which ISPs throttle more often."]])}</div>
+  </div>
+  <h3 class="sect">DISTANCE &amp; LATENCY</h3><p class="sd">How far away the peers are and how close their ping gets to the speed of light.</p>
+  <div class="ngrid">
+    <div class="np"><h4>◆ PING DISTRIBUTION<span class="r l-d">${(w.pings || []).length} answered</span></h4>${hist}
+      ${kv([["fastest / median / 95th %", w.ping_min != null ? `${w.ping_min} / ${w.ping_p50} / ${w.ping_p95} ms` : "—", "Fastest ping, the middle one, and the one 95% of peers beat."], ["light-speed efficiency", w.eff != null ? w.eff + "% avg" : "—", "Light in fibre covers about 200 km per ms. This is that physical best divided by the real ping, averaged. 50% means the route is twice as slow as a straight fibre."]])}</div>
+    <div class="np"><h4>◆ DISTANCE FROM YOU</h4><p class="sub">Great-circle distance to each peer's city.</p>
+      ${bars("dist", ["<500", "500–2k", "2k–5k", "5k–10k", ">10k"].map((k) => [k + " km", (w.dist_bins || {})[k] || 0]), null, (k) => [["dist", k]])}
+      ${kv([["median", km(w.dist_p50), "Half the peers are closer than this."], ["farthest", km(w.dist_max), "The most distant connected peer."]])}</div>
+  </div>
+  <h3 class="sect">TRAFFIC</h3><p class="sd">Total speed over the last 3 minutes and lifetime counters from qBittorrent.</p>
+  <div class="ngrid">
+    <div class="np"><h4>◆ THROUGHPUT<span class="r l-d">last 3 min</span></h4><div class="lg"><span><i style="background:#4fc3f7"></i>download</span><span><i style="background:#ff8a65"></i>upload</span></div><canvas id="thrSpark"></canvas>
+      ${kv([["this session ↓ / ↑", `${fmtB(q.dl_info_data)} / ${fmtB(q.up_info_data)}`, "Since qBittorrent last started."], ["all-time ↓ / ↑", `${fmtB(q.alltime_dl)} / ${fmtB(q.alltime_ul)}`, "qBittorrent's lifetime counters."], ["all-time ratio", q.global_ratio, "Uploaded ÷ downloaded, all-time."], ["wasted this session", fmtB(q.total_wasted_session), "Data thrown away: failed hash checks and duplicate pieces."]])}</div>
+  </div>
+  <h3 class="sect">UNDER THE HOOD</h3><p class="sd">SwarmScope's own engine, the lookups it does, and qBittorrent's internals and settings.</p>
+  <div class="ngrid">
+    <div class="np"><h4>◆ SWARMSCOPE ENGINE</h4>${kv([["uptime", fmtDur(e.uptime), "How long SwarmScope has been running."], ["poll ticks", fmtN(e.ticks), "SwarmScope asks qBittorrent for updates once a second; this counts those rounds."], ["average tick", e.tick_ms != null ? e.tick_ms + " ms" : "—", "Time one polling round takes."],
+      ["API calls", fmtN(e.api_calls), "Requests sent to qBittorrent's Web API."], ["API data read", fmtB(e.api_bytes), "Bytes received from the Web API."], ["API latency median / 95th %", e.api_p50 != null ? `${e.api_p50} / ${e.api_p95} ms` : "—", "How fast qBittorrent answers."],
+      ["maindata rid", fmtN(e.md_rid), "qBittorrent's update counter: it only sends what changed since this number."], ["torrents tracked", e.tracked_torrents, "Torrents whose peer lists SwarmScope follows."], ["events logged", fmtN(e.events), "Lines printed to the console log."],
+      ["IPs known", fmtN(e.ipmeta), "Distinct peer IPs seen this run."], ["connects / disconnects", `${fmtN(e.connects)} / ${fmtN(e.disconnects)}`, "Connections opened and closed this run."]])}</div>
+    <div class="np"><h4>◆ LOOKUPS</h4>${kv([["geo source", esc(e.geo_source), "Where city/ISP data comes from. --no-geo turns it off."], ["geo cache entries", fmtN(e.geo_cache), "IPs remembered on disk for 30 days, so they're not looked up again."], ["geo queue", e.geo_queue, "IPs waiting for a lookup."],
+      ["geo ok / failed", `${fmtN(e.geo_ok)} / ${fmtN(e.geo_fail)}`, "Lookups that returned a location / didn't."], ["cache hits", fmtN(e.geo_hits), "Lookups answered from the cache."], ["batches sent", fmtN(e.geo_batches), "Requests to ip-api.com (up to 100 IPs each)."],
+      ["rate limit left", e.geo_remaining == null ? "—" : e.geo_remaining + " / min", "ip-api.com allows 15 batches a minute."], ["reverse DNS ok / none", `${fmtN(e.rdns_ok)} / ${fmtN(e.rdns_fail)}`, "IPs that have / don't have a hostname."],
+      ["pings sent", fmtN(e.pings), "Each peer is pinged when it connects and every 60 s after."], ["ICMP / TCP / timeout", `${fmtN(e.ping_icmp)} / ${fmtN(e.ping_tcp)} / ${fmtN(e.ping_timeout)}`, "ICMP = normal ping. TCP = timed connect when ICMP is blocked. Timeout = no answer."]])}</div>
+    <div class="np"><h4>◆ qBITTORRENT</h4>${kv([["version", esc(q.version)], ["Web API", esc(q.api)], ["connection", esc(q.connection_status), "connected = reachable from outside; firewalled = incoming connections can't reach you."], ["DHT nodes", fmtN(q.dht_nodes), "Other clients in your DHT routing table."],
+      ["peer connections", fmtN(q.total_peer_connections), "Open connections across all torrents."], ["queued disk jobs", q.queued_io_jobs, "Disk reads/writes waiting. High = your drive is the bottleneck."], ["read cache hits", q.read_cache_hits != null ? q.read_cache_hits + "%" : "—", "Pieces served from memory instead of disk."],
+      ["read / write overload", `${q.read_cache_overload ?? "—"}% / ${q.write_cache_overload ?? "—"}%`, "How often the disk cache was full."], ["average disk queue time", q.average_time_queue != null ? q.average_time_queue + " ms" : "—", "How long a disk job waits."],
+      ["buffers", fmtB(q.total_buffers_size), "Memory used for disk buffers."], ["free disk", fmtB(q.free_space_on_disk), "Space left on the download drive."], ["speed limits ↓ / ↑", `${q.dl_rate_limit ? fmtR(q.dl_rate_limit) : "∞"} / ${q.up_rate_limit ? fmtR(q.up_rate_limit) : "∞"}`, "Global limits set in qBittorrent."], ["alternative speed limits", yes(q.use_alt_speed_limits), "The turtle button in qBittorrent."]])}</div>
+    <div class="np"><h4>◆ SETTINGS</h4>${kv([["encryption", ["allow / prefer", "REQUIRED", "disabled"][pr.encryption] || "—", "qBittorrent → Options → BitTorrent → Encryption mode. See the Security tab."], ["anonymous mode", yes(pr.anonymous_mode), "Hides client name and version from peers."], ["UPnP / NAT-PMP", yes(pr.upnp), "Lets qBittorrent open a port on your router automatically."],
+      ["DHT / PeX / LSD", `${yes(pr.dht)} / ${yes(pr.pex)} / ${yes(pr.lsd)}`, "The three tracker-less ways to find peers."], ["listen port", pr.listen_port, "The port peers connect to you on."], ["bound interface", esc(pr.current_network_interface || "any"), "The only network adapter qBittorrent may use. Should be your VPN."],
+      ["max connections", `${pr.max_connec ?? "—"} (per torrent ${pr.max_connec_per_torrent ?? "—"})`, "Connection limits."]])}</div>
+  </div>
+  <h3 class="sect">THIS TORRENT</h3>
+  ${n.torrent.name ? `<div class="ngrid"><div class="np"><h4>◆ TORRENT INTERNALS</h4>${kv([["name", esc(n.torrent.name)], ["piece size", fmtB(tp.piece_size), "Torrents are split into pieces of this size; each is hash-checked."], ["pieces", `${fmtN(tp.pieces_have)} / ${fmtN(tp.pieces_num)}`, "Pieces you have / total."], ["wasted", fmtB(tp.total_wasted), "Data discarded for this torrent."],
+      ["created by", esc(tp.created_by)], ["created", fmtDT(tp.creation_date)], ["added", fmtDT(tp.addition_date)], ["time active", fmtDur(tp.time_elapsed)], ["seeding time", fmtDur(tp.seeding_time)],
+      ["connections", `${tp.nb_connections ?? "—"} / ${tp.nb_connections_limit ?? "—"}`, "Open / allowed connections for this torrent."], ["swarm seeds / peers", `${fmtN(tp.seeds_total)} / ${fmtN(tp.peers_total)}`, "The whole swarm as reported by trackers, not just your connections."], ["share ratio", tp.share_ratio != null ? (+tp.share_ratio).toFixed(3) : "—"],
+      ["next announce", fmtDur(tp.reannounce), "When qBittorrent next asks the trackers for peers."], ["private", tp.is_private == null ? "—" : tp.is_private ? "yes" : "no", "Private torrents disable DHT, PeX and LSD."], ["comment", esc(tp.comment)]])}</div>
+  <div class="np"><h4>◆ TRACKERS<span class="r l-d">passkeys hidden</span></h4>${n.torrent.trackers.map((t) => `<div style="margin:5px 0"><div class="l-w" style="word-break:break-all">${esc(t.url)}</div><div class="l-d">${TRS[t.status] || t.status} · ${t.peers ?? 0} peers${t.seeds != null && t.seeds >= 0 ? ` · ${t.seeds} seeds · ${t.leeches} leeches` : ""}${t.msg ? " · <span class='l-p'>" + esc(t.msg) + "</span>" : ""}</div></div>`).join("") || "<div class='l-d'>none</div>"}</div></div>`
+    : `<div class="np"><div class="l-d">Pick a single torrent in the bar at the top to see its piece size, trackers and more.</div></div>`}`;
+  el.scrollTop = sc;
+  thrChart();
+}
+function thrChart() {
+  const c = $("thrSpark"); if (!c || !S) return;
+  const a = S.hist.map((h) => h[0]), b = S.hist.map((h) => h[1]);
+  spark(c, a, b);
+  c.onmousemove = (e) => { const r = c.getBoundingClientRect(), n = Math.max(a.length, 2), i = clamp(Math.round((e.clientX - r.left) / r.width * (n - 1)), 0, a.length - 1);
+    spark(c, a, b); const x = c.getContext("2d"), px = i / (n - 1) * r.width; x.strokeStyle = "rgba(207,232,239,.5)"; x.lineWidth = 1; x.beginPath(); x.moveTo(px, 0); x.lineTo(px, r.height); x.stroke();
+    showTip(e.clientX, e.clientY, `<div class="h">${a.length - 1 - i}s ago</div><div><span class="dn">↓ ${fmtR(a[i])}</span> · <span class="up">↑ ${fmtR(b[i])}</span></div>`); };
+  c.onmouseleave = () => { hideTip(); spark(c, a, b); };
+}
+
+// ------------------------------------------------------------------ boot
+setInterval(() => { const d = new Date(); $("clock").textContent = pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()); }, 1000);
+updateSun();
+setView(view);
+loadWorld().catch(() => {});
+poll(); setInterval(poll, 1000);
+requestAnimationFrame(frame);
+</script>
+<script src="/plus.js"></script>
+</body>
+</html>
