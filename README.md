@@ -25,7 +25,7 @@ qBittorrent is an excellent downloader, but it shows your peers as a plain table
 - **It shows you what's actually happening.** Every peer on a live globe: who they are, where they are, what network they're on, how fast the connection is against the speed of light, and how much you're trading.
 - **It runs your torrents for you.** Health grades, a stall doctor, smart seeding, speed schedules, game mode, a disk-space guard and auto-sorting.
 - **It connects you with the world.** Watch how much of the globe you're sharing with right now, collect a passport stamp for every country, and go and see where people are in Street View.
-- **It's fun to leave open.** 68 achievements with 330 tiers, weekly challenges and ranks, unlocked by the real swarm you connect to.
+- **It's fun to leave open.** 68 achievements with 342 tiers, weekly challenges and ranks, unlocked by the real swarm you connect to. Diamond takes months or years.
 
 Everything happens on your own PC. There's no account, no cloud, no telemetry, and nothing to install.
 
@@ -65,7 +65,8 @@ That's it: no installer and no Python needed. See [Setup](#setup) for the one se
   - **Network:** ISP, ASN, and whether it's a home, mobile, VPN or datacenter connection
   - **Physics:** ping, hop count, and how close the connection gets to the speed-of-light limit
   - **Transfer:** speeds, totals, their progress and how many of their pieces you need
-- **Open in Street View:** the yellow seedling in a peer's details opens Google Street View around their city, in your browser. An IP address only points to a city, never to a home. If Google has no photos there, **From above** shows the satellite map.
+- **Open in Street View:** the button in a peer's details opens Google Street View in their city, in your browser. It goes to the nearest road Google has photographed, or the nearest 360° photo someone uploaded where Google's cars haven't been. If there's nothing within 75 km, you get the satellite map (also under **From above**). An IP address only points to a city, never to a home.
+- **Download progress:** pick a torrent at the top and its progress shows under the download and upload speed.
 - **Globe meter:** the share of the world's land you're sharing with right now. A country counts, and glows, while data moves there and for a minute after.
 - **Focus:** hover or click any country, client or network to highlight just those peers in every view.
 
@@ -85,9 +86,10 @@ That's it: no installer and no Python needed. See [Setup](#setup) for the one se
 
 <img src="docs/security.png" alt="Security view">
 
-- **Kill switch:** watches your VPN adapter and your public IP. If the VPN drops or your IP stops looking like a VPN, it stops every torrent within seconds. When the VPN has been healthy again for 15 seconds, it can restart them. It also sends a Windows notification either way.
+- **Kill switch:** watches your VPN adapter and the network adapter qBittorrent's connections really use. If the VPN drops, or torrents go around it (split tunneling, a missing binding, IPv6), it stops every torrent within seconds. When the VPN has been healthy again for 15 seconds, it can restart them. It also sends a Windows notification either way.
 - **Boot guard:** arms the kill switch automatically every time Seed the World starts.
-- **Leak test:** checks your public IP, whether qBittorrent is bound to the VPN adapter, the address the swarm actually sees, and IPv6 exposure. It tells you exactly what to fix.
+- **Lock qBittorrent to your VPN** with one click, so torrents can't use any other connection.
+- **Leak test:** checks which way your torrents go, your public IP, whether qBittorrent is locked to the VPN adapter, the address the swarm actually sees, and IPv6 exposure. It tells you exactly what to fix.
 - **Security grade (A–F):** a posture score covering encryption, binding, Web UI exposure and more, with a "fix these first" list.
 - **Port check:** tells you whether peers can reach you, and why not if they can't.
 - **Tracker privacy audit:** flags trackers that announce in plain text, and private-tracker passkeys sent over plain HTTP, where anyone in between could steal them.
@@ -145,9 +147,9 @@ On top of the scores:
 
 <img src="docs/achievements.png" alt="Achievements view">
 
-- **68 achievements with 330 tiers** (Bronze to Diamond) across network, seeding, speed, downloads, world, security and physics, plus some hidden ones.
+- **68 achievements with 342 tiers** (Bronze to Diamond) across network, seeding, speed, downloads, world, security and physics, plus some hidden ones. They're made to last: Diamond is a million peers behind a VPN, a year behind the kill switch, or being connected to all 24 time zones at the same moment.
 - **Weekly challenges** worth bonus points, and **8 ranks** from *Script Kiddie* to *Legend*.
-- **Seed The World:** share with 5%, 10%, 15% … up to 75% of the globe at the same moment.
+- **Seed The World:** share with 10%, 20%, 30% … up to 90% of the globe at the same moment.
 - **Latest 10** and **everything you've received**, numbered in order and searchable by name, city, torrent or date.
 - **Seeder card:** a shareable image of your rank and stats.
 - **Stats:** a weekly report, history charts, lifetime totals and a detailed "stats for nerds" view.
@@ -156,6 +158,7 @@ On top of the scores:
 
 - **Phone alerts** through ntfy, Discord or Telegram for kill switch trips, finished downloads, failed leak tests, high-threat peers, bans and unlocks. You choose which.
 - **Setup wizard:** installs qBittorrent, turns on its Web UI with a random password, binds it to your VPN, or finds a portable copy. No settings to hunt for.
+- **Updates itself:** when a new version is out, it says so. One click downloads it inside the app with a progress bar, speed and time left, checks it, and restarts into it. No browser needed.
 - **Its own app window**, a **tray icon**, an optional **start with Windows** setting, and Windows notifications.
 - **5 themes:** Netrunner, Amber CRT, Ice, Synthwave and Mono. Optional sounds, and a bell that silences unlock pop-ups.
 - **Keyboard shortcuts:** `/` searches, `1`–`9` switch tabs, `V` opens the passport, `G` `M` `R` `S` switch world views, `T` toggles the terminal, `Esc` closes panels.
@@ -209,16 +212,17 @@ A globe icon sits in the system tray (Windows 11 may hide it under the **^** arr
 
 ### Coming from SwarmScope?
 
-Seed the World is the new name of SwarmScope. Quit SwarmScope from its tray icon, then start Seed the World: your achievements, countries, bans, rules and settings are all still there. The first start saves a copy of them in `backup-before-3.0`.
+Seed the World is the new name of SwarmScope. Quit SwarmScope from its tray icon, then start Seed the World: your achievements, countries, bans, rules and settings are all still there. The first start saves a copy of them in `backup-before-3.0`. The achievements are much harder now, so some tiers lock again. Everything you've counted so far still counts towards them.
 
 ## Privacy and security
 
 Seed the World is a security tool, so here is exactly what it does with your data:
 
 - **The dashboard only listens on your own PC** (`127.0.0.1`). Every action that changes something needs a special header and a same-site request, so a website open in your browser can't ban peers or switch off your kill switch.
-- **Locations come from [ip-api.com](https://ip-api.com).** Peer IP addresses are sent there in batches and cached for 30 days. Your own public IP is checked there too: every 5 minutes, or every 20 seconds while the kill switch is armed. That's how Seed the World knows your VPN is up. The free service uses plain HTTP and is for non-commercial use. `--no-geo` turns all of this off, at the cost of city, ISP and VPN detection.
-- **Street View and satellite maps** open Google Maps in your browser. Google gets that city's coordinates only when you click, never the IP address.
+- **Locations come from [ip-api.com](https://ip-api.com).** Peer IP addresses are sent there in batches and cached for 30 days. Your own public IP is checked there too: every 5 minutes, or every 20 seconds while the kill switch is armed. If ip-api.com doesn't answer, `checkip.amazonaws.com` or `api.ipify.org` is asked instead. Whether your torrents use the VPN is read from Windows' own connection list, on your PC. The free service uses plain HTTP and is for non-commercial use. `--no-geo` turns all of this off, at the cost of city, ISP and VPN detection.
+- **Street View and satellite maps** open Google Maps in your browser. Google gets that city's coordinates only when you click, never the peer's IP address. For Street View, the app first asks Google Maps for the nearest road with photos.
 - **Phone alerts** go only to the services you set up yourself.
+- **Updates come from this repository's [releases](../../releases).** The app asks GitHub for the newest version when it starts and every 6 hours (**Settings → Updates** turns that off). It only downloads one when you click update, only over HTTPS from GitHub, and only installs it if its SHA-256 checksum matches. If the new version doesn't start, the old one stays.
 - **Your data stays local** in `%LOCALAPPDATA%\SwarmScope` (the app's old name, kept so nothing gets lost). Alert tokens and your qBittorrent password are encrypted with Windows DPAPI, so they're useless on another PC.
 - **Pings and names:** Seed the World pings the peers you're already connected to (`--no-ping` turns that off) and looks up their reverse DNS names through your normal DNS server.
 - **The setup screen** only goes online when you click **Install it for me**: winget downloads qBittorrent's official installer and checks its hash. **Set it up for me** edits qBittorrent's settings file on your PC, after saving a backup next to it (`qBittorrent.ini.before-seedtheworld-….bak`).
@@ -277,4 +281,4 @@ Seed the World is free and always will be. If it's useful to you, you can buy me
 
 ## License
 
-[MIT](LICENSE). Seed the World isn't affiliated with qBittorrent.
+[MIT](LICENSE). Seed the World isn't affiliated with qBittorrent or Google. Google Street View and its icon belong to Google.

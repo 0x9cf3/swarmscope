@@ -9,6 +9,7 @@ your VPN drops, when armed) and banning a peer. It enriches each peer with:
   * reverse DNS hostname
   * ping round-trip time and TTL (ICMP, with a TCP fallback)
   * distance, bearing and the speed-of-light limit from your location
+The exe looks for new releases on GitHub and can update itself.
 It prints a live connection log in its console window, keeps lifetime achievements
 and "stats for nerds", and serves a dashboard on http://127.0.0.1:8765/
 (only reachable from this PC).
@@ -23,6 +24,7 @@ import concurrent.futures
 import gzip
 import ctypes
 import hashlib
+import http.client
 import http.cookiejar
 import http.server
 import ipaddress
@@ -35,6 +37,9 @@ import hmac
 import secrets
 import shutil
 import socket
+import socketserver
+import sqlite3
+import ssl
 import struct
 import subprocess
 import sys
@@ -59,6 +64,11 @@ def now():
     return time.time()
 
 
+def ticking():
+    """For waiting: goes on evenly when the PC's clock is set."""
+    return time.monotonic()
+
+
 def data_dir():
     base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share")
     d = os.path.join(base, "SwarmScope")  # the app's old name: kept so achievements and settings carry over
@@ -66,19 +76,141 @@ def data_dir():
     return d
 
 
-def load_json(path, default):
+NUM, BAD = object(), object()
+
+
+def fit(v, shape):
+    """v without the parts that aren't what this app writes there (a damaged or hand-edited file), BAD if nothing is left.
+    Shapes: NUM, a type, (shape,) = or None, [shape], a function, {"key": shape, "needed!": shape, "": every other key}.
+    Keys a shape doesn't mention are left alone: they can be from an older or newer version."""
+    if shape is NUM:
+        return v if type(v) in (int, float) and abs(v) < 1e300 else BAD
+    if isinstance(shape, tuple):
+        v = None if v is None else fit(v, shape[0])
+        return None if v is BAD else v
+    if isinstance(shape, type):
+        return v if isinstance(v, shape) else BAD
+    if callable(shape):
+        return shape(v)
+    if not isinstance(v, type(shape)):
+        return BAD
+    if isinstance(shape, list):
+        return [x for x in (fit(x, shape[0]) for x in v) if x is not BAD]
+    out = {}
+    for k, x in v.items():
+        s = shape.get(k, shape.get(k + "!", shape.get("")))
+        x = x if s is None else fit(x, s)
+        if x is not BAD:
+            out[k] = x
+    return BAD if any(k[-1:] == "!" and k[:-1] not in out for k in shape) else out
+
+
+def _geo(v):
+    """A saved location: all of it or nothing, it can always be looked up again."""
+    ok = fit(v, {"status!": str, "lat": (NUM,), "lon": (NUM,), "offset": (NUM,), "_t": _time, "country": _text, "countryCode": _text,
+                 "region": _text, "regionName": _text, "city": _text, "isp": _text, "org": _text, "as": _text, "asname": _text,
+                 "timezone": _text}) == v
+    return v if ok and (v.get("lat") is None) == (v.get("lon") is None) else BAD
+
+
+_text, _conn = (str,), ({"ip!": str, "port": (NUM,), "city": (str,), "region": (str,), "country": (str,), "cc": (str,), "client": (str,),
+                         "isp": (str,), "host": (str,), "dist": (NUM,), "lat": (NUM,), "lon": (NUM,)},)
+_time = lambda v: v if type(v) in (int, float) and 0 <= v < 4e9 else BAD      # Windows can't show any other date
+_got = {"t!": _time, "value": (NUM,), "conn": _conn, "torrent": _text}
+SHAPES = {
+    "config.json": {
+        "killswitch": {"iface": str, "last_adapter": _text}, "updates": dict, "qb": {"url": str, "user": str, "pw_s": str},
+        "home": {"lat!": NUM, "lon!": NUM, "name!": str, "city": str}, "qb_exe": str, "qb_profile": str, "qb_configuration": str,
+        "plus": {"rules": [{"id!": str, "name!": str, "all!": [{"f!": str}], "dur": NUM, "hits": NUM}],
+                 "bl": {"subs": [{"url!": str, "name": str, "t": (NUM,), "n": (NUM,), "err": _text}]}, "crawl": {"asns": [str]},
+                 "alerts": {"tg_chat": str, "ev": dict, "ntfy_s": str, "discord_s": str, "tg_token_s": str}}},
+    "plus.json": {
+        "banlist": {"": {"t!": _time, "until": (_time,), "reason": _text, "note": _text, "cl": _text, "cc": _text, "city": _text,
+                         "isp": _text, "asn": _text, "src": _text, "score": (NUM,)}},
+        "history": {"_day": str, "": {"": NUM}}, "disk_stopped": [str],
+        "week": {"key!": str, "c!": {"": NUM}, "done!": [str], "ul0": (NUM,), "seen": {"cc!": [str], "enc!": NUM}, "night0": NUM}},
+    "achievements.json": {
+        "unlocked": {"": _got}, "regions": {"": dict(_got, **{"n!": NUM})}, "continents": {"": _got}, "vals": {"": NUM},
+        "since": _time, "scale": NUM,
+        "sets": {"sights": [str], "": [lambda v: v if isinstance(v, (str, int, float)) else BAD]}, "clients": [str], "asns": [str], "ips": [str],
+        "cause": {"": lambda v: [fit(v[0], _conn), fit(v[1], _text)] if isinstance(v, list) and len(v) == 2 else BAD}},
+    "places.json": {"days": {"": {"city!": str, "cc!": str, "country!": str, "lat!": NUM, "lon!": NUM, "region": _text, "tz": _text,
+                                  "tzo": (NUM,), "seen": (_time,)}}},
+    "peer-profiles.json": {"": lambda v: v if isinstance(v, list) and len(v) == 6 and isinstance(v[4], list) and
+                           [_time(x) for x in v[:4]] == v[:4] and fit(v[5], NUM) == v[5] else BAD},
+    "geo-cache.json": {"": _geo},
+}
+
+
+def load_json(path, default, keep=False):
+    """keep=True: a file that's there but can't be used is copied aside, because the next save would replace it."""
     try:
-        with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
-    except Exception:
+        with open(path, encoding="utf-8-sig") as fh:      # Notepad can add a mark at the start
+            d = json.load(fh)
+        whole, shape = d, SHAPES.get(os.path.basename(path))
+        if shape and d is not None:
+            d = fit(d, shape)
+        if d is not BAD and (default is None or isinstance(d, type(default))):
+            if keep and d != whole:
+                keep_damaged(path)
+            return d
+    except OSError:
         return default
+    except Exception:
+        pass
+    if keep:
+        keep_damaged(path)
+    return default
+
+
+def keep_damaged(path):
+    try:
+        shutil.copy2(path, "%s.damaged-%s" % (path, time.strftime("%Y%m%d-%H%M%S")))
+    except OSError:
+        pass
+
+
+_save_lock = threading.Lock()
 
 
 def save_json(path, obj):
+    """Written next to the old file and swapped in once it's safely on the disk, so a crash or a power cut leaves either
+    the old one or the new one. One at a time: a click and the engine can want to save the same file at once."""
+    data = json.dumps(obj, separators=(",", ":")).encode("utf-8")
     tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(obj, fh, separators=(",", ":"))
-    os.replace(tmp, path)
+    with _save_lock:
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        for wait in (0.05, 0.2, 0.5, None):      # a virus scanner or OneDrive can hold the old file for a moment
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if wait is None:
+                    raise
+                time.sleep(wait)
+
+
+def url_host(u):
+    """scheme://host:port of an address, or None. Tracker addresses come from strangers' torrents: anything can be in them."""
+    try:
+        pu = urllib.parse.urlsplit(u)
+        return "%s://%s%s" % (pu.scheme, pu.hostname or "?", ":%d" % pu.port if pu.port else "")
+    except ValueError:
+        return None
+
+
+def number(v, default, low=0):
+    """v as a finite number that isn't below low, else the default (an empty or half-typed box in Settings)."""
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(v) or v < low or v > 1e15:
+        return default
+    return int(v) if v == int(v) else v
 
 
 def haversine(lat1, lon1, lat2, lon2):
@@ -111,6 +243,10 @@ def is_public(ip):
 
 def ip_hash(ip):
     return hashlib.sha1(("swarmscope:" + ip).encode()).hexdigest()[:12]
+
+
+def sentence(s):
+    return s if s.startswith("qBittorrent") else s[:1].upper() + s[1:]
 
 
 def mask_ip(ip):
@@ -256,6 +392,50 @@ BANNED_MSG = ("qBittorrent is blocking logins from this PC after too many wrong 
               "lift the block, or wait up to an hour.")
 
 
+STRANGE_MSG = ("The program at %s sent something Seed the World can't read. Is that address really qBittorrent's Web UI? "
+               "Check the port in qBittorrent > Options > Web UI.")
+QB_LISTS = {"torrents/files": dict, "torrents/trackers": dict, "torrents/pieceStates": int, "app/networkInterfaceList": dict}
+QB_NUM = frozenset("""rid added_on availability completion_on dl_limit dl_speed dlspeed downloaded eta num_complete num_incomplete
+    num_leechs num_leeches num_seeds num_peers port progress ratio seeding_time size total_size up_speed uploaded upspeed status
+    dl_info_speed up_info_speed dl_info_data up_info_data alltime_dl alltime_ul dht_nodes free_space_on_disk dl_rate_limit
+    up_rate_limit total_peer_connections alt_dl_limit alt_up_limit listen_port encryption web_ui_port piece_size""".split())
+QB_STR = frozenset("""name state save_path category client peer_id_client flags ip country country_code connection connection_status
+    url msg global_ratio last_external_address_v4 last_external_address_v6 current_interface_name current_network_interface
+    web_ui_address bypass_auth_subnet_whitelist banned_IPs shadowbanned_IPs""".split())
+
+
+def qb_fields(d):
+    """One torrent, peer or settings list from qBittorrent, without the values that aren't of the right kind."""
+    return {k: v for k, v in d.items() if (type(v) in (int, float) and abs(v) < 1e19 if k in QB_NUM else
+                                           isinstance(v, str) if k in QB_STR else True)}
+
+
+def qb_clean(name, d):
+    """What qBittorrent answered, in the shape the rest of the app counts on. None if it's something else altogether: another
+    program at that address, or a server that only looks like qBittorrent."""
+    if name in QB_LISTS:
+        kind = QB_LISTS[name]
+        return [qb_fields(x) if kind is dict else x for x in d if type(x) is kind] if isinstance(d, list) else None
+    if not isinstance(d, dict):
+        return None
+    if name in ("sync/maindata", "sync/torrentPeers"):
+        if "rid" not in d:
+            return None
+        d = qb_fields(d)
+        for k in ("torrents", "peers"):
+            if k in d:
+                d[k] = {h: qb_fields(x) for h, x in d[k].items() if isinstance(x, dict)} if isinstance(d[k], dict) else {}
+        for k in ("torrents_removed", "peers_removed"):
+            if k in d:
+                d[k] = [x for x in d[k] if isinstance(x, str)] if isinstance(d[k], list) else []
+        if "server_state" in d:
+            d["server_state"] = qb_fields(d["server_state"]) if isinstance(d["server_state"], dict) else {}
+        return d
+    if name == "rss/rules":
+        return {k: v for k, v in d.items() if isinstance(v, dict)}
+    return d if name == "rss/items" else qb_fields(d)      # feeds and folders can have any name
+
+
 class QBittorrent:
     demo = False
 
@@ -295,7 +475,7 @@ class QBittorrent:
                           "localhost' in qBittorrent's Web UI options.")
         if self.refused:
             raise QbError(self.refused)
-        if time.time() < self.banned_until:
+        if ticking() < self.banned_until:
             raise QbError(BANNED_MSG)
         data = urllib.parse.urlencode({"username": self.user, "password": self.password or ""}).encode()
         try:
@@ -304,11 +484,15 @@ class QBittorrent:
             if e.code == 401:
                 self.refused = REJECTED_MSG
                 raise QbError(REJECTED_MSG)
-            self.banned_until = time.time() + 300
+            if e.code != 403:
+                raise QbError("qBittorrent answered HTTP %d for the login" % e.code)
+            self.banned_until = ticking() + 300
             raise QbError(BANNED_MSG)
+        except (OSError, http.client.HTTPException):      # it's closing, or it hangs
+            raise QbError("Can't reach the qBittorrent Web UI at %s." % self.url)
         reply = body.strip().lower()
         if b"banned" in reply:
-            self.banned_until = time.time() + 300
+            self.banned_until = ticking() + 300
             raise QbError(BANNED_MSG)
         if reply and not reply.startswith(b"ok"):  # "Ok." before 5.2, an empty 204 reply from 5.2 on, "Fails." if wrong
             self.refused = REJECTED_MSG
@@ -328,15 +512,24 @@ class QBittorrent:
                 if e.code == 404:
                     raise QbError("not found: " + name)
                 raise QbError("qBittorrent answered HTTP %d for %s" % (e.code, name))
-            except (urllib.error.URLError, socket.timeout, ConnectionError, OSError):
+            except (OSError, http.client.HTTPException):
                 raise QbError("Can't reach the qBittorrent Web UI at %s. Is qBittorrent running, with Options > "
                               "Web UI > 'Web User Interface (Remote control)' ticked?" % self.url)
         if raw:
             return body.decode("utf-8", "replace")
         try:
-            return json.loads(body.decode("utf-8"))
-        except ValueError:
-            raise QbError("qBittorrent sent something that isn't JSON for " + name)
+            d = qb_clean(name, json.loads(body.decode("utf-8")))
+        except (ValueError, RecursionError):
+            d = None
+        if d is None:
+            raise QbError(STRANGE_MSG % self.url)
+        return d
+
+    def version(self):
+        v = self.call("app/version", raw=True).strip()
+        if not re.match(r"v?\d+\.\d", v):      # every web page answers something
+            raise QbError(STRANGE_MSG % self.url)
+        return v
 
     def post(self, name, data):
         body = urllib.parse.urlencode(data).encode()
@@ -350,7 +543,7 @@ class QBittorrent:
                 if e.code in (404, 405):
                     raise QbError("not found: " + name)
                 raise QbError("qBittorrent answered HTTP %d for %s" % (e.code, name))
-            except (urllib.error.URLError, socket.timeout, ConnectionError, OSError):
+            except (OSError, http.client.HTTPException):
                 raise QbError("Can't reach the qBittorrent Web UI at %s." % self.url)
 
     def _either(self, new, old, hashes):
@@ -398,8 +591,10 @@ class QBittorrent:
         return cur
 
     def add_torrent(self, data=None, filename=None, urls=None):
+        refused = lambda b: b.strip().lower().startswith(b"fail")      # it answers 200 "Fails." when it can't use the torrent
         if urls:
-            self.post("torrents/add", {"urls": urls})
+            if refused(self.post("torrents/add", {"urls": urls})):
+                raise QbError("qBittorrent refused it")
             return
         bnd = "----SeedTheWorld%d" % random.randint(10 ** 8, 10 ** 9)
         body = ("--%s\r\nContent-Disposition: form-data; name=\"torrents\"; filename=\"%s\"\r\n"
@@ -410,7 +605,8 @@ class QBittorrent:
         for attempt in (0, 1):
             try:
                 with self.opener.open(req, timeout=15) as r:
-                    r.read()
+                    if refused(r.read(4096)):
+                        raise QbError("qBittorrent refused it")
                 return
             except urllib.error.HTTPError as e:
                 if e.code in (401, 403) and attempt == 0:
@@ -456,12 +652,14 @@ class IpApiGeo:
     """ip-api.com batch lookups (free tier: 15 batches of 100 IPs per minute). Results are cached on disk."""
 
     def __init__(self):
-        self.wait_until = 0
+        self.wait_until = self.own_wait = 0
         self.remaining = None
 
-    def lookup(self, ips):
-        if now() < self.wait_until:
-            time.sleep(self.wait_until - now())
+    def lookup(self, ips, patient=True):
+        if ticking() < self.wait_until:
+            if not patient:
+                raise OSError("too many lookups this minute")
+            time.sleep(max(0, self.wait_until - ticking()))
         body = json.dumps([{"query": ip} for ip in ips]).encode()
         req = urllib.request.Request("http://ip-api.com/batch?fields=" + GEO_FIELDS, data=body,
                                      headers={"Content-Type": "application/json", "User-Agent": "SeedTheWorld/" + VERSION})
@@ -471,16 +669,48 @@ class IpApiGeo:
         try:
             self.remaining = int(rl)
             if self.remaining <= 0:
-                self.wait_until = now() + int(ttl or 60) + 1
+                self.wait_until = ticking() + int(ttl or 60) + 1
         except (TypeError, ValueError):
             pass
         return {d.get("query"): d for d in res if isinstance(d, dict)}
 
+    @staticmethod
+    def _ask(host, path, tls):
+        """(answer, seconds to wait, this PC's address on the adapter the question left by). Goes straight out, without
+        the system proxy: a proxy's address says nothing about torrents."""
+        c = (http.client.HTTPSConnection if tls else http.client.HTTPConnection)(host, timeout=5)
+        try:
+            c.request("GET", path, headers={"User-Agent": "SeedTheWorld/" + VERSION, "Cache-Control": "no-cache"})
+            via = c.sock.getsockname()[0]
+            r = c.getresponse()
+            body = r.read(20000).decode("utf-8", "replace")
+            if r.status != 200:
+                return None, int(r.getheader("X-Ttl") or 60) if r.status == 429 else 0, via
+            return body, 0, via
+        finally:
+            c.close()
+
     def own(self):
-        req = urllib.request.Request("http://ip-api.com/json/?fields=" + GEO_FIELDS,
-                                     headers={"User-Agent": "SeedTheWorld/" + VERSION})
-        with urllib.request.urlopen(req, timeout=10) as r:
-            return json.loads(r.read().decode("utf-8"))
+        """This PC's public address, with "_via": the local address of the adapter it was asked through. ip-api.com refuses
+        busy addresses, and a VPN server shares one between many people, so there are two others to ask."""
+        if ticking() >= self.own_wait:
+            try:
+                body, wait, via = self._ask("ip-api.com", "/json/?fields=" + GEO_FIELDS, False)
+                if wait:
+                    self.own_wait = ticking() + min(wait, 300) + 1
+                d = json.loads(body) if body else {}
+                if d.get("status") == "success" and d.get("query"):
+                    return dict(d, _via=via)
+            except (OSError, ValueError, http.client.HTTPException, AttributeError):
+                pass
+        for host in ("checkip.amazonaws.com", "api.ipify.org"):
+            try:
+                body, _, via = self._ask(host, "/", True)
+                ip = str(ipaddress.ip_address((body or "").strip()))
+                return {"status": "success", "query": ip, "_via": via, "_plain": True}
+            except (OSError, ValueError, http.client.HTTPException):
+                pass
+        raise OSError("no service could tell this PC's public address")
 
 
 class Pinger:
@@ -549,11 +779,34 @@ class Pinger:
         return {"rtt": None, "ttl": None, "method": "timeout"}
 
 
+class DnsRecord(ctypes.Structure):
+    _fields_ = [("next", ctypes.c_void_p), ("name", ctypes.c_wchar_p), ("type", ctypes.c_ushort), ("size", ctypes.c_ushort),
+                ("flags", ctypes.c_uint32), ("ttl", ctypes.c_uint32), ("reserved", ctypes.c_uint32), ("ptr", ctypes.c_wchar_p)]
+
+
 def rdns_lookup(ip):
+    """The name an address has in DNS, or None. On Windows this asks DNS itself: gethostbyaddr() turns "localhost", which
+    some providers put there, into this PC's own name, and can ask the peer's own PC (NetBIOS) when DNS has no name."""
     try:
-        return socket.gethostbyaddr(ip)[0]
-    except (OSError, UnicodeError):
+        if sys.platform == "win32":
+            name, rec, dns = "", ctypes.c_void_p(), ctypes.WinDLL("dnsapi")
+            # 12 = PTR. 0x40 no hosts file, 0x80 no NetBIOS, 0x800 no multicast
+            if dns.DnsQuery_W(ctypes.c_wchar_p(ipaddress.ip_address(ip).reverse_pointer), 12, 0x40 | 0x80 | 0x800, None,
+                              ctypes.byref(rec), None) or not rec:
+                return None
+            at = rec.value
+            while at and not name:
+                r = DnsRecord.from_address(at)
+                name, at = (r.ptr or "") if r.type == 12 else "", r.next
+            dns.DnsFree(rec, 1)
+        else:
+            name = socket.gethostbyaddr(ip)[0]
+    except (OSError, UnicodeError, ValueError):
         return None
+    name = name.strip().rstrip(".")
+    if "." not in name or name.lower().startswith("localhost.") or name.lower() == socket.gethostname().lower():
+        return None      # not a name on the internet
+    return name
 
 
 # --------------------------------------------------------------------------- demo world
@@ -903,6 +1156,8 @@ class DemoWorld:
             return "v5.0.3 (demo)"
         if name == "app/webapiVersion":
             return "2.11.2"
+        if name == "app/networkInterfaceList":
+            return [{"name": a["name"], "value": a["guid"]} for a in self.adapters() if a["up"]]
         if name == "app/preferences":
             return {"encryption": 0, "anonymous_mode": False, "upnp": True, "dht": True, "pex": True, "lsd": True,
                     "listen_port": 51413, "current_network_interface": "{demo-0001}", "current_interface_name": "wg-demo",
@@ -1044,8 +1299,8 @@ TIER_ROMAN = ["I", "II", "III", "IV", "V"]
 
 
 def tier_index(n_goals, i):
-    """Single-tier achievements count as Diamond; tiered ones go Bronze -> Diamond."""
-    return 4 if n_goals == 1 else i if n_goals <= 5 else i * 5 // n_goals
+    """Tiered achievements go Bronze -> Diamond. One with a single tier is a Bronze: Diamond has to be earned."""
+    return i if n_goals <= 5 else i * 5 // n_goals
 
 
 def tier_label(n_goals, i):
@@ -1062,161 +1317,181 @@ RANKS = [(0, "Script Kiddie"), (100, "Lurker"), (300, "Peer"), (700, "Seeder"), 
 CONTINENT_FAMS = {"Europe": "eu", "Asia": "as", "Africa": "af", "North America": "na", "South America": "sa",
                   "Oceania": "oc"}
 
+GLOBE_GOALS = [10, 20, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90]
+# How hard they are: Bronze takes days, Silver and Gold weeks to months, Platinum about a year and Diamond a year or
+# more of steady seeding. Change a goal and raise SCALE: tiers that no longer hold are locked again on the next start.
+SCALE = 2
+# These count something else since scale 2 (peers instead of kilometres, at once instead of ever), so what was recorded
+# for them before says nothing about the new goals.
+NEW_MEANING = {"around_clock", "sun_never_sets", "continental", "every_shore", "antipodean", "neighbourhood", "next_door",
+               "lag_monster", "speed_of_light", "leak_proof"}
+
 # id, name, category, description ({n} = the tier's goal), metric, unit, goals, mode, how it is measured
 FAMILIES = [
     ("first_contact", "First Contact", "Network", "Connect to your first peer", "ips", "count", [1], "max",
      "Unlocks the first time any peer connects."),
     ("heavy_lifter", "Heavy Lifter", "Seeding", "Upload 100 GiB on {n} different torrent(s)", "t100g", "count",
-     [1, 5, 10, 25, 50], "max", "Counts torrents in qBittorrent whose all-time upload is at least 100 GiB."),
+     [1, 10, 50, 100, 250], "max", "Counts torrents in qBittorrent whose all-time upload is at least 100 GiB."),
     ("mega_seed", "Mega Seed", "Seeding", "Upload {n} on a single torrent", "max_tor_ul", "bytes",
-     [100 * GiB, 250 * GiB, 500 * GiB, TiB, 5 * TiB], "max", "The biggest all-time upload of any one torrent."),
+     [250 * GiB, TiB, 5 * TiB, 10 * TiB, 25 * TiB], "max", "The biggest all-time upload of any one torrent."),
     ("total_upload", "Pillar Of The Swarm", "Seeding", "Upload {n} in total", "alltime_ul", "bytes",
-     [TiB, 5 * TiB, 10 * TiB, 50 * TiB, 100 * TiB], "max", "qBittorrent's all-time upload counter."),
+     [5 * TiB, 25 * TiB, 100 * TiB, 500 * TiB, 1024 * TiB], "max", "qBittorrent's all-time upload counter."),
     ("ratio_master", "Ratio Master", "Seeding", "{n} torrent(s) at ratio 2.0 or higher", "ratio2", "count",
-     [1, 10, 25, 50, 100], "max", "Torrents whose share ratio is 2.0+ (uploaded twice their size)."),
+     [5, 25, 100, 250, 500], "max", "Torrents whose share ratio is 2.0+ (uploaded twice their size)."),
     ("benefactor", "Benefactor", "Seeding", "Reach ratio {n} on one torrent", "max_ratio", "ratio",
-     [5, 10, 25, 50, 100], "max", "The highest share ratio of any one torrent."),
+     [10, 50, 100, 500, 1000], "max", "The highest share ratio of any one torrent."),
     ("marathon", "Marathon", "Seeding", "Seed one torrent for {n}", "max_seed_time", "dur",
-     [30 * DAY, 90 * DAY, 180 * DAY, 365 * DAY, 730 * DAY], "max", "qBittorrent's seeding-time counter."),
+     [60 * DAY, 180 * DAY, 365 * DAY, 730 * DAY, 1095 * DAY], "max", "qBittorrent's seeding-time counter."),
     ("librarian", "Librarian", "Seeding", "Keep {n} completed torrents in qBittorrent", "complete_n", "count",
-     [10, 50, 100, 250, 500], "max", "Completed torrents present at the same time."),
+     [50, 250, 500, 1000, 2500], "max", "Completed torrents present at the same time."),
     ("long_haul", "Long Haul", "Seeding", "{n} torrents each seeded for 30+ days", "seed30", "count",
-     [5, 25, 50, 100, 250], "max", "Torrents whose seeding time is at least 30 days."),
+     [10, 50, 100, 250, 500], "max", "Torrents whose seeding time is at least 30 days."),
     ("lifeline", "Lifeline", "Seeding", "Upload to a swarm with 3 or fewer seeds, on {n} torrent(s)", "lifeline",
-     "count", [1, 5, 25, 100, 250], "max", "You're uploading while the tracker reports 3 or fewer seeds in total."),
+     "count", [5, 25, 100, 500, 1000], "max", "You're uploading while the tracker reports 3 or fewer seeds in total."),
     ("last_seed", "Last Seed Standing", "Seeding", "Be the only seed while others download, on {n} torrent(s)",
-     "last_seed", "count", [1, 3, 10, 25, 50], "max",
+     "last_seed", "count", [1, 10, 25, 100, 250], "max",
      "You're complete and uploading, the swarm has 1 seed (you) and leechers are connected."),
     ("night_shift", "Night Shift", "Seeding", "Upload {n} in one session", "session_ul", "bytes",
-     [10 * GiB, 50 * GiB, 100 * GiB, 500 * GiB, TiB], "max", "qBittorrent's upload counter since it last started."),
+     [50 * GiB, 250 * GiB, TiB, 5 * TiB, 10 * TiB], "max", "qBittorrent's upload counter since it last started."),
     ("uplink", "Uplink", "Speed", "Reach {n} total upload speed", "peak_ul", "rate",
-     [5 * MiB, 10 * MiB, 25 * MiB, 50 * MiB, 100 * MiB], "max", "Highest total upload speed seen."),
+     [10 * MiB, 25 * MiB, 50 * MiB, 100 * MiB, 200 * MiB], "max", "Highest total upload speed seen."),
     ("firehose", "Firehose", "Speed", "One peer sends you {n}", "peer_dl", "rate",
-     [2 * MiB, 5 * MiB, 10 * MiB, 25 * MiB, 50 * MiB], "max", "Highest download speed from a single peer."),
+     [10 * MiB, 25 * MiB, 50 * MiB, 75 * MiB, 100 * MiB], "max", "Highest download speed from a single peer."),
     ("generous", "Generous", "Speed", "You send one peer {n}", "peer_ul", "rate",
-     [MiB, 2 * MiB, 5 * MiB, 10 * MiB, 25 * MiB], "max", "Highest upload speed to a single peer."),
+     [5 * MiB, 10 * MiB, 25 * MiB, 50 * MiB, 100 * MiB], "max", "Highest upload speed to a single peer."),
     ("finish_line", "Finish Line", "Downloads", "Finish {n} download(s) while Seed the World watches", "completed",
-     "count", [1, 10, 50, 100, 500], "max", "Torrents that reach 100% while Seed the World is running."),
+     "count", [10, 50, 250, 1000, 2500], "max", "Torrents that reach 100% while Seed the World is running."),
     ("big_fish", "Big Fish", "Downloads", "Have a completed torrent of {n} or more", "big_complete", "bytes",
-     [10 * GiB, 50 * GiB, 100 * GiB, 250 * GiB, 500 * GiB], "max", "Size of your biggest completed torrent."),
+     [50 * GiB, 100 * GiB, 250 * GiB, 500 * GiB, TiB], "max", "Size of your biggest completed torrent."),
     ("cartographer", "Cartographer", "World", "Peers from {n} countries", "regions", "count",
-     [10, 25, 50, 100, 150], "max", "Countries you've ever had a peer from (lifetime)."),
-    ("continental", "Continental", "World", "Peers from {n} inhabited continents", "continents", "count",
-     [2, 3, 4, 5, 6], "max", "Continents you've ever had a peer from."),
+     [100, 150, 185, 210, 225], "max", "Countries you've ever had a peer from (lifetime)."),
+    ("continental", "Continental", "World", "{n} peers from every inhabited continent", "ct_each", "count",
+     [10, 100, 1000, 10000, 50000], "max", "Unique peers on the continent where you have the fewest. All six have to "
+     "get there: Europe, Asia, Africa, North America, South America and Oceania."),
     ("eu", "Grand Tour: Europe", "World", "Peers from {n} European countries", "ct:Europe", "count",
-     [5, 15, 25, 35, "all"], "max", "European countries unlocked."),
+     [30, 40, 45, 48, "all"], "max", "European countries unlocked."),
     ("as", "Silk Road: Asia", "World", "Peers from {n} Asian countries", "ct:Asia", "count",
-     [5, 15, 25, 35, "all"], "max", "Asian countries unlocked."),
+     [30, 40, 45, 48, "all"], "max", "Asian countries unlocked."),
     ("af", "Safari: Africa", "World", "Peers from {n} African countries", "ct:Africa", "count",
-     [3, 10, 20, 35, "all"], "max", "African countries unlocked."),
+     [20, 35, 45, 50, "all"], "max", "African countries unlocked."),
     ("na", "Frontier: North America", "World", "Peers from {n} North American countries", "ct:North America",
-     "count", [3, 8, 15, 25, "all"], "max", "North and Central American and Caribbean countries unlocked."),
+     "count", [12, 20, 28, 34, "all"], "max", "North and Central American and Caribbean countries unlocked."),
     ("sa", "Andes: South America", "World", "Peers from {n} South American countries", "ct:South America", "count",
-     [2, 4, 7, 10, "all"], "max", "South American countries unlocked."),
+     [8, 10, 11, 12, "all"], "max", "South American countries unlocked."),
     ("oc", "Island Hopper: Oceania", "World", "Peers from {n} countries in Oceania", "ct:Oceania", "count",
-     [2, 4, 6, 9, "all"], "max", "Oceania countries unlocked."),
+     [5, 10, 15, 20, "all"], "max", "Oceania countries unlocked."),
     ("world_at_once", "World At Once", "World", "{n} countries connected at the same time", "cc_at_once", "count",
-     [10, 20, 35, 50, 75], "max", "Most countries in your live peer list at one moment."),
+     [25, 50, 75, 100, 150], "max", "Most countries in your live peer list at one moment."),
     ("seed_the_world", "Seed The World", "World", "Share with {n} of the globe at the same moment", "globe_pct", "pct",
-     list(range(5, 80, 5)), "max", "Land area of every country you uploaded to or downloaded from in the last minute, "
+     GLOBE_GOALS, "max", "Land area of every country you uploaded to or downloaded from in the last minute, "
      "as a share of all the land on Earth (Antarctica doesn't count). Idle connections don't count."),
-    ("every_shore", "Every Shore", "World", "Share with {n} inhabited continents at the same moment", "ct_at_once",
-     "count", [2, 3, 4, 5, 6], "max", "Continents you uploaded to or downloaded from within one minute."),
+    ("every_shore", "Every Shore", "World", "Keep sharing with all 6 inhabited continents for {n} without a break",
+     "shore_hold", "dur", [HOUR, 6 * HOUR, DAY, 7 * DAY, 30 * DAY], "max",
+     "The clock runs while you upload to or download from all six within a minute, and resets when one drops out."),
     ("hold_the_globe", "Hold The Globe", "World", "Keep sharing with 25% of the globe for {n} without a break",
-     "globe_hold", "dur", [HOUR, 6 * HOUR, 12 * HOUR, DAY, 3 * DAY], "max",
+     "globe_hold", "dur", [6 * HOUR, DAY, 3 * DAY, 7 * DAY, 30 * DAY], "max",
      "The clock starts at 25% of the globe and resets when you drop below it."),
-    ("sun_never_sets", "The Sun Never Sets", "World", "Share across {n} time zones at the same moment", "tz_at_once",
-     "count", [5, 10, 15, 20, 25], "max", "Different time zones you uploaded to or downloaded from within one minute."),
+    ("sun_never_sets", "The Sun Never Sets", "World", "Share across {n} of the world's 24 time zones at the same moment",
+     "tz_at_once", "count", [8, 12, 16, 20, 24], "max", "One-hour time zones you uploaded to or downloaded from within "
+     "one minute. Places on a half hour count towards the next full hour."),
     ("sightseer", "Sightseer", "World", "See {n} place(s) you've shared with in Street View", "sights", "count",
-     [1, 10, 25, 50, 100], "max", "Open Street View from a connection, a passport stamp or the place of the day. "
+     [10, 50, 100, 500, 1000], "max", "Open Street View from a connection, a passport stamp or the place of the day. "
      "Each city counts once."),
     ("daily_traveller", "Daily Traveller", "World", "Visit the place of the day {n} days in a row", "pod_streak", "count",
-     [3, 7, 14, 30, 100], "max", "A new place you've shared with is picked every day. Go and see it before midnight."),
-    ("antipodean", "Antipodean", "World", "A peer {n} away", "dist_max", "km",
-     [10000, 12500, 15000, 17500, 19000], "max", "Farthest peer (great-circle distance from your location)."),
-    ("neighbourhood", "Neighbourhood Watch", "World", "A peer within {n} of you", "near_min", "km",
-     [100, 50, 20, 10, 5], "min", "Closest peer with a known city."),
+     [7, 30, 100, 200, 365], "max", "A new place you've shared with is picked every day. Go and see it before midnight."),
+    ("antipodean", "Antipodean", "World", "{n} peers more than 15,000 km away", "far", "count",
+     [10, 100, 1000, 10000, 100000], "max", "Unique peers at least 15,000 km from your location (great-circle distance)."),
+    ("neighbourhood", "Neighbourhood Watch", "World", "{n} peers within 100 km of you", "near", "count",
+     [10, 100, 1000, 5000, 25000], "max", "Unique peers in a known city at most 100 km from your location."),
     ("city_collector", "City Collector", "World", "Peers from {n} different cities", "cities", "count",
-     [25, 100, 250, 500, 1000], "max", "Distinct city + country pairs."),
+     [1000, 2500, 5000, 10000, 25000], "max", "Distinct city + country pairs."),
     ("hometown", "Hometown Hero", "World", "{n} peer(s) in your own city", "hometown", "count",
-     [1, 5, 25, 100, 250], "max", "Peers whose city matches your --home city."),
-    ("around_clock", "Around The Clock", "World", "Peers in {n} different time zones", "tz", "count",
-     [6, 12, 18, 24, 30], "max", "Distinct UTC offsets."),
+     [10, 100, 500, 2500, 10000], "max", "Peers whose city matches your --home city."),
+    ("around_clock", "Around The Clock", "World", "Be connected to {n} of the world's 24 time zones at the same moment",
+     "tz_live", "count", [12, 16, 20, 22, 24], "max", "One-hour time zones in your live peer list at one moment. Diamond "
+     "is every time zone on Earth at once. Places on a half hour count towards the next full hour."),
     ("night_owl", "Night Owl", "World", "{n} peers connected at 2–5 a.m. their time", "night", "count",
-     [1, 10, 50, 100, 500], "max", "Peers whose local time was between 02:00 and 05:00 when they connected."),
+     [100, 1000, 10000, 100000, 1000000], "max", "Peers whose local time was between 02:00 and 05:00 when they connected."),
     ("hive_mind", "Hive Mind", "Network", "{n} unique peers", "ips", "count",
-     [100, 1000, 10000, 50000, 100000], "max", "Distinct IP addresses (stored only as hashes)."),
+     [1000, 10000, 100000, 1000000, 5000000], "max", "Distinct IP addresses (stored only as hashes)."),
     ("crowd_surfer", "Crowd Surfer", "Network", "{n} peers connected at once", "concurrent", "count",
-     [50, 100, 200, 350, 500], "max", "Most peers connected at one moment, across all torrents."),
+     [250, 500, 1000, 2000, 5000], "max", "Most peers connected at one moment, across all torrents. From 500 on you need "
+     "a higher connection limit in qBittorrent."),
     ("asn_collector", "ASN Collector", "Network", "Peers from {n} different networks", "asns", "count",
-     [25, 100, 250, 500, 1000], "max", "Distinct autonomous systems (ISPs and hosting networks)."),
+     [1000, 2500, 5000, 10000, 20000], "max", "Distinct autonomous systems (ISPs and hosting networks)."),
     ("polyglot", "Polyglot", "Network", "{n} different client programs", "clients", "count",
-     [5, 10, 15, 20, 30], "max", "Distinct client names, ignoring version."),
+     [20, 35, 50, 75, 100], "max", "Distinct client names, ignoring version."),
     ("version_hoarder", "Version Hoarder", "Network", "{n} different client versions", "versions", "count",
-     [25, 50, 100, 200, 400], "max", "Distinct client name + version strings."),
+     [100, 250, 500, 1000, 2500], "max", "Distinct client name + version strings."),
     ("exotic", "Exotic Client", "Network", "{n} uncommon client programs", "exotic", "count",
-     [1, 3, 5, 10, 15], "max", "Clients other than qBittorrent, µTorrent, libtorrent, Transmission, BitTorrent, Deluge."),
+     [10, 20, 35, 50, 75], "max", "Clients other than qBittorrent, µTorrent, libtorrent, Transmission, BitTorrent, Deluge."),
     ("seedbox_hunter", "Seedbox Hunter", "Network", "{n} peers running in datacenters", "dc", "count",
-     [1, 10, 50, 250, 1000], "max", "Peers on hosting / datacenter networks."),
+     [10, 100, 1000, 10000, 100000], "max", "Peers on hosting / datacenter networks."),
     ("masked", "Masked Strangers", "Network", "{n} peers behind a VPN or proxy", "vpn", "count",
-     [1, 10, 50, 250, 1000], "max", "Peers whose address belongs to a VPN or proxy provider."),
+     [100, 1000, 10000, 100000, 1000000], "max", "Peers whose address belongs to a VPN or proxy provider."),
     ("on_the_go", "On The Go", "Network", "{n} peers on mobile networks", "mob", "count",
-     [1, 5, 25, 100, 250], "max", "Peers on cellular carrier networks."),
+     [50, 500, 5000, 50000, 500000], "max", "Peers on cellular carrier networks."),
     ("next_gen", "Next Generation", "Network", "{n} peers over IPv6", "v6", "count",
-     [1, 10, 50, 250, 1000], "max", "Peers connected over IPv6."),
+     [50, 500, 5000, 50000, 500000], "max", "Peers connected over IPv6."),
     ("open_door", "Open Door", "Network", "{n} peers connected to you", "inc", "count",
-     [1, 25, 100, 500, 2500], "max", "Inbound connections (needs a reachable listening port)."),
+     [25, 250, 2500, 25000, 250000], "max", "Inbound connections (needs a reachable listening port)."),
     ("dht_hunter", "Hash Table Hunter", "Network", "{n} peers found through DHT", "dht", "count",
-     [10, 100, 500, 2500, 10000], "max", "Peers discovered via the distributed hash table."),
+     [100, 1000, 10000, 100000, 1000000], "max", "Peers discovered via the distributed hash table."),
     ("word_of_mouth", "Word Of Mouth", "Network", "{n} peers found through peer exchange", "pex", "count",
-     [10, 100, 500, 2500, 10000], "max", "Peers other peers told you about (PeX)."),
-    ("lan_party", "LAN Party", "Network", "{n} peers found on your local network", "lan", "count",
-     [1, 3, 5, 10, 25], "max", "Peers found by Local Service Discovery."),
+     [100, 1000, 10000, 100000, 1000000], "max", "Peers other peers told you about (PeX)."),
+    ("lan_party", "LAN Party", "Network", "{n} peer(s) found on your local network", "lan", "count",
+     [1, 5, 10, 25, 50], "max", "Peers found by Local Service Discovery."),
     ("old_friends", "Old Friends", "Network", "Keep one connection open for {n}", "conn_dur", "dur",
-     [HOUR, 6 * HOUR, 12 * HOUR, DAY, 3 * DAY], "max", "Longest single peer connection seen by Seed the World."),
-    ("cipher", "Cipher", "Security", "{n} encrypted peers", "enc", "count", [1, 50, 250, 1000, 5000], "max",
+     [6 * HOUR, DAY, 3 * DAY, 7 * DAY, 30 * DAY], "max", "Longest single peer connection seen by Seed the World."),
+    ("cipher", "Cipher", "Security", "{n} encrypted peers", "enc", "count", [100, 1000, 10000, 100000, 1000000], "max",
      "Distinct peers using RC4 or an encrypted handshake."),
     ("dark_channel", "Dark Channel", "Security", "{n} encrypted peers at the same time", "enc_at_once", "count",
-     [10, 25, 50, 100, 200], "max", "Most encrypted peers connected at one moment."),
+     [50, 100, 250, 500, 1000], "max", "Most encrypted peers connected at one moment."),
     ("tin_foil", "Tin Foil Hat", "Security", "100% encrypted with {n}+ peers connected", "tinfoil", "count",
-     [10, 20, 40, 75, 150], "max", "Every connected peer encrypted, with at least this many peers."),
+     [50, 100, 200, 350, 500], "max", "Every connected peer encrypted, with at least this many peers."),
     ("ghost", "Ghost Protocol", "Security", "{n} behind a VPN with Seed the World running", "vpn_time", "dur",
-     [HOUR, DAY, 7 * DAY, 30 * DAY, 100 * DAY], "max", "Time your public IP looked like a VPN/proxy."),
+     [DAY, 7 * DAY, 30 * DAY, 180 * DAY, 365 * DAY], "max", "Time your public IP looked like a VPN/proxy."),
     ("guardian", "Guardian", "Security", "Kill switch armed for {n}", "ks_time", "dur",
-     [HOUR, DAY, 7 * DAY, 30 * DAY, 100 * DAY], "max", "Time the kill switch has been armed."),
-    ("next_door", "Next Door", "Physics", "Ping a peer in under {n}", "ping_min", "ms", [20, 10, 5, 3, 1], "min",
-     "Lowest ping round-trip to any peer."),
-    ("lag_monster", "Lag Monster", "Physics", "Ping a peer at {n} or more", "ping_max", "ms",
-     [300, 400, 600, 800, 1000], "max", "Highest ping round-trip that still answered."),
-    ("speed_of_light", "Speed Of Light", "Physics", "A ping within {n} of the light-speed limit (500+ km away)",
-     "eff_max", "pct", [50, 60, 70, 80, 90], "max",
-     "Light in fibre covers ~200 km per ms. Efficiency = that limit ÷ the real round trip."),
+     [DAY, 7 * DAY, 30 * DAY, 180 * DAY, 365 * DAY], "max", "Time the kill switch has been armed."),
+    ("next_door", "Next Door", "Physics", "Ping {n} peers in under 20 ms", "ping_fast", "count",
+     [10, 100, 1000, 5000, 25000], "max", "Unique peers that answered a ping in less than 20 ms."),
+    ("lag_monster", "Lag Monster", "Physics", "Ping {n} peers at 500 ms or more", "ping_slow", "count",
+     [10, 100, 1000, 10000, 50000], "max", "Unique peers that took half a second or longer to answer a ping."),
+    ("speed_of_light", "Speed Of Light", "Physics", "{n} pings at half the speed of light or better (500+ km away)",
+     "ping_light", "count", [10, 100, 1000, 10000, 50000], "max",
+     "Light in fibre covers ~200 km per ms. Unique peers whose ping came within 50% of that limit. Pings faster than "
+     "light don't count: that address isn't where the map says it is."),
     ("watchtower", "Watchtower", "Physics", "Run Seed the World for {n} in total", "run_time", "dur",
-     [HOUR, DAY, 7 * DAY, 30 * DAY, 100 * DAY], "max", "Total time the Seed the World engine has been running."),
-    ("exterminator", "Exterminator", "Security", "Ban {n} threats", "bans_total", "count", [5, 25, 100, 250, 1000],
-     "max", "Peers banned by you, your rules or a blocklist."),
-    ("challenger", "Challenger", "Seeding", "Complete {n} weekly challenges", "challenges", "count", [1, 5, 15, 30, 52],
-     "max", "Three new challenges every Monday, on the Achievements tab."),
+     [DAY, 7 * DAY, 30 * DAY, 180 * DAY, 365 * DAY], "max", "Total time the Seed the World engine has been running."),
+    ("exterminator", "Exterminator", "Security", "Ban {n} threats", "bans_total", "count",
+     [50, 500, 5000, 25000, 100000], "max", "Peers banned by you, your rules or a blocklist."),
+    ("challenger", "Challenger", "Seeding", "Complete {n} weekly challenges", "challenges", "count",
+     [5, 25, 75, 150, 300], "max", "Three new challenges every Monday, on the Achievements tab."),
     # hidden until unlocked
-    ("ghostbuster", "Ghostbuster", "Security", "Ban a watcher", "bans_watch", "count", [1], "max",
-     "Ban a peer that behaves like a monitoring node.", True),
-    ("red_handed", "Caught Red-Handed", "Security", "Ban a peer that faked its client or its progress", "fakes",
-     "count", [1], "max", "Peer Guard spotted the lie.", True),
-    ("leak_proof", "Leak Proof", "Security", "Pass every step of the leak test", "leak_pass", "count", [1], "max",
-     "Run the leak test on the Security tab with nothing failing.", True),
+    ("ghostbuster", "Ghostbuster", "Security", "Ban {n} watcher(s)", "bans_watch", "count", [1, 10, 100, 1000, 5000], "max",
+     "Ban peers that behave like monitoring nodes.", True),
+    ("red_handed", "Caught Red-Handed", "Security", "Ban {n} peer(s) that faked their client or progress", "fakes",
+     "count", [1, 50, 500, 5000, 25000], "max", "Peer Guard spotted the lie.", True),
+    ("leak_proof", "Leak Proof", "Security", "Pass every step of the leak test on {n} different day(s)", "leak_days",
+     "count", [1, 7, 30, 100, 365], "max", "Run the leak test on the Security tab with nothing failing. Each day counts once.",
+     True),
     ("lawmaker", "Lawmaker", "Security", "Have {n} Peer Guard rules switched on", "rules_on", "count", [3], "max",
      "Rules on the Guard tab.", True),
 ]
 FAM_BY_ID = {f[0]: f for f in FAMILIES}
-SET_METRICS = {"ips", "cities", "hometown", "tz", "night", "clients", "versions", "exotic", "dc", "vpn", "mob", "v6",
-               "enc", "inc", "dht", "pex", "lan", "lifeline", "last_seed", "completed", "asns", "sights"}
+SET_METRICS = {"cities", "clients", "versions", "exotic", "lifeline", "last_seed", "completed", "asns", "sights", "leak_days"}
+# What's remembered about each unique peer, one bit each (PeerBook). Only ever add to the end.
+PEER_FLAGS = ["dc", "vpn", "mob", "v6", "enc", "inc", "dht", "pex", "lan", "night", "hometown", "far", "near", "ping_fast",
+              "ping_slow", "ping_light", "ct_eu", "ct_as", "ct_af", "ct_na", "ct_sa", "ct_oc"]
+PEER_BIT = {n: 1 << i for i, n in enumerate(PEER_FLAGS)}
+FAR_KM, NEAR_KM, FAST_MS, SLOW_MS = 15000, 100, 20, 500
 COMMON_CLIENTS = ("qbittorrent", "µtorrent", "μtorrent", "utorrent", "libtorrent", "transmission", "bittorrent", "deluge")
 
 
 def fmt_bytes(b):
     for u in ("B", "KiB", "MiB", "GiB", "TiB", "PiB"):
         if abs(b) < 1024 or u == "PiB":
-            return ("%d %s" % (b, u)) if u == "B" else ("%.3g %s" % (b, u))
+            return ("%d %s" % (b, u)) if u == "B" or abs(b) >= 100 else ("%.3g %s" % (b, u))
         b /= 1024.0
 
 
@@ -1226,6 +1501,10 @@ def fmt_goal(v, unit):
     if unit == "rate":
         return fmt_bytes(v) + "/s"
     if unit == "dur":
+        if v >= 365 * DAY and v % (365 * DAY) == 0:
+            return "%d year%s" % (v // (365 * DAY), "" if v == 365 * DAY else "s")
+        if v == DAY:
+            return "1 day"
         if v >= DAY:
             return ("%.1f" % (v / DAY)).rstrip("0").rstrip(".") + " days"
         if v >= HOUR:
@@ -1262,36 +1541,177 @@ def family_goals(f):
     return goals
 
 
+def tz_hour(off):
+    """A UTC offset in seconds as one of the 24 one-hour zones around the globe, -11 to +12. Half hours count towards the
+    next full one (India's +5:30 is 6), and +13 and +14 are the same hour of the day as -11 and -10."""
+    h = math.floor(off / 3600 + 0.5)
+    return h - 24 if h > 12 else h + 24 if h < -11 else h
+
+
+class PeerBook:
+    """Every unique peer you've met: a hash of its address and one bit per thing known about it (PEER_FLAGS).
+
+    It's a small database file instead of JSON because the biggest goals are in the millions: a million peers take
+    about 15 MB on disk and almost nothing in memory. New ones wait in `new` until flush() writes them in one go."""
+
+    def __init__(self, path):
+        self.path, self.new = path, {}
+        try:
+            self._open()
+        except sqlite3.DatabaseError:      # damaged file: keep it for a look, and start again
+            try:
+                self.db.close()
+            except Exception:
+                pass
+            os.replace(path, "%s.damaged-%s" % (path, time.strftime("%Y%m%d-%H%M%S")))
+            self._open()
+
+    def _open(self):
+        self.db = sqlite3.connect(self.path or ":memory:", check_same_thread=False, timeout=5, isolation_level=None)
+        self.db.execute("CREATE TABLE IF NOT EXISTS peers(h INTEGER PRIMARY KEY, m INTEGER NOT NULL)")
+        self.total, self.n = 0, dict.fromkeys(PEER_FLAGS, 0)
+        for m, c in self.db.execute("SELECT m, COUNT(*) FROM peers GROUP BY m"):
+            self.total += c
+            self._count(m, c)
+
+    def _count(self, m, c=1):
+        for name, bit in PEER_BIT.items():
+            if m & bit:
+                self.n[name] += c
+
+    def mask(self, h):
+        """What's known about this peer, or None if it's new."""
+        if h in self.new:
+            return self.new[h]
+        r = self.db.execute("SELECT m FROM peers WHERE h=?", (h,)).fetchone()
+        return r[0] if r else None
+
+    def add(self, h, bits=0):
+        """Remember a peer. Returns the bits that are new for it, or None if nothing changed."""
+        old = self.mask(h)
+        gained = bits & ~(old or 0)
+        if old is not None and not gained:
+            return None
+        self.new[h] = (old or 0) | bits
+        if old is None:
+            self.total += 1
+        self._count(gained)
+        return gained
+
+    def flush(self):
+        if not self.new:
+            return
+        rows = list(self.new.items())
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            self.db.executemany("INSERT INTO peers(h, m) VALUES(?, ?) ON CONFLICT(h) DO UPDATE SET m=excluded.m", rows)
+            self.db.execute("COMMIT")
+        except Exception:
+            self.db.execute("ROLLBACK")
+            raise
+        self.new = {}
+
+
+def peer_key(ip):
+    return int(ip_hash(ip), 16)
+
+
 class Achievements:
     def __init__(self, path):
         self.path = path
-        d = load_json(path, {}) if path else {}
-        self.unlocked = d.get("unlocked", {}) if d.get("v") == 2 else {}
-        self.regions = d.get("regions", {})
-        self.continents = d.get("continents", {})
-        sets = d.get("sets", {})
-        if d and d.get("v") != 2:  # migrate the v1 file
-            sets = {"clients": d.get("clients", []), "asns": d.get("asns", []), "tz": d.get("tz", []),
-                    "ips": d.get("ips", [])}
-        self.sets = {k: set(v) for k, v in sets.items()}
-        self.vals = d.get("vals", {})
-        self.vals.pop("replays", None)  # the replay feature was removed
+        d = load_json(path, {}, keep=True) if path else {}
+        ver = d.get("v")
+        self.unlocked = (d.get("unlocked") or {}) if ver in (2, 3) else {}
+        self.regions = d.get("regions") or {}
+        self.continents = d.get("continents") or {}
+        sets = d.get("sets") or {}
+        if d and ver not in (2, 3):  # migrate the v1 file
+            sets = {"clients": d.get("clients", []), "asns": d.get("asns", []), "ips": d.get("ips", [])}
+        self.vals = d.get("vals") or {}
         self.unlocked = {k: v for k, v in self.unlocked.items() if not k.startswith("time_traveller:")}
-        self.cause = d.get("cause", {})
+        self.cause = d.get("cause") or {}
         self.since = d.get("since") or now()
         self.last_tick = None
         self.dirty = True
         self.lock = threading.RLock()
+        if d and ver != 3 and path:
+            bak = path + ".before-3.0-goals.bak"
+            if not os.path.exists(bak):
+                shutil.copy2(path, bak)
+        self.book = PeerBook(os.path.join(os.path.dirname(path), "peers.db") if path else None)
+        if ver != 3:   # peers used to be lists of hashes in this file, one list per kind
+            for name in ["ips"] + PEER_FLAGS:
+                for hh in sets.pop(name, ()):
+                    self.book.add(int(hh, 16), PEER_BIT.get(name, 0))
+            sets.pop("tz", None)
+            if self.vals.get("leak_pass"):
+                sets["leak_days"] = ["earlier"]
+        for old in ("replays", "dist_max", "near_min", "ping_min", "ping_max", "eff_max", "leak_pass", "ct_at_once"):
+            self.vals.pop(old, None)
+        if d and d.get("scale") != SCALE:
+            self.vals.pop("tz_at_once", None)      # counted half-hour zones separately before
+        self.sets = {k: set(v) for k, v in sets.items()}
+        self.need_geo = bool(d) and (ver != 3 or bool(d.get("need_geo")))
+        self.relocked = 0
+        if d and d.get("scale") != SCALE:
+            self._rescale()
+
+    def _rescale(self):
+        """The goals changed: lock every tier you wouldn't have under the new ones. What you've counted so far stays, and
+        tiers you still deserve keep their date and connection."""
+        before, keep = len(self.unlocked), {}
+        for f in FAMILIES:
+            v = self.value(f[4])
+            for i, goal in enumerate(family_goals(f)):
+                key = "%s:%d" % (f[0], i + 1)
+                if v is None or not (v <= goal if f[7] == "min" else v >= goal):
+                    break
+                recs = [r for k, r in self.unlocked.items() if k.rsplit(":", 1)[0] == f[0] and f[0] not in NEW_MEANING]
+                fits = [r for r in recs if r.get("value") is not None and
+                        (r["value"] <= goal if f[7] == "min" else r["value"] >= goal)]
+                if fits and self.unlocked.get(key) in fits:
+                    keep[key] = self.unlocked[key]
+                elif fits:
+                    keep[key] = min(fits, key=lambda r: r["t"])
+                else:
+                    c = self.cause.get(f[4]) or [None, None]
+                    keep[key] = {"t": now(), "value": v, "conn": c[0], "torrent": c[1]}
+        self.unlocked = keep
+        self.relocked = max(0, before - len(keep))
+        self.dirty = True
+
+    def fill_geo(self, geos, home):
+        """Once, after the move to PeerBook: work out distance and continent for the peers you'd already met, from the
+        saved locations. Doesn't announce anything."""
+        with self.lock:
+            self.need_geo = False
+            for ip, g in geos.items():
+                h = peer_key(ip)
+                if g.get("status") == "success" and self.book.mask(h) is not None:
+                    dist = haversine(home["lat"], home["lon"], g["lat"], g["lon"]) if g.get("lat") is not None else None
+                    self.book.add(h, self._place_bits(g.get("countryCode"), dist, g.get("city")))
+            self._check([])
+            self.dirty = True
+
+    @staticmethod
+    def _place_bits(cc, dist, city):
+        fam = CONTINENT_FAMS.get(COUNTRIES.get(cc, {}).get("ct"))
+        bits = PEER_BIT["ct_" + fam] if fam else 0
+        if dist is not None:
+            bits |= PEER_BIT["far"] if dist >= FAR_KM else 0
+            bits |= PEER_BIT["near"] if city and dist <= NEAR_KM else 0
+        return bits
 
     def save(self):
         if not self.path or not self.dirty:
             return
         with self.lock:
-            obj = {"v": 2, "unlocked": self.unlocked, "regions": self.regions, "continents": self.continents,
-                   "sets": {k: sorted(v, key=str)[:200000] for k, v in self.sets.items()}, "vals": self.vals,
-                   "cause": self.cause, "since": self.since}
+            self.book.flush()
+            obj = {"v": 3, "scale": SCALE, "unlocked": self.unlocked, "regions": self.regions, "continents": self.continents,
+                   "sets": {k: sorted(v, key=str) for k, v in self.sets.items()}, "vals": self.vals,
+                   "cause": self.cause, "since": self.since, "need_geo": self.need_geo}
+            save_json(self.path, obj)      # inside the lock: a tick can't change these while they're being written
             self.dirty = False
-        save_json(self.path, obj)
 
     # -- metric plumbing
     def _add(self, name, item, conn=None, torrent=None):
@@ -1301,11 +1721,21 @@ class Achievements:
             self.cause[name] = [conn, torrent]
             self.dirty = True
 
-    def _bump(self, name, v, conn=None, torrent=None, mode="max"):
+    def _flag(self, ip, bits, conn=None, torrent=None):
+        """Remember a peer and what it is (PEER_FLAGS)."""
+        gained = self.book.add(peer_key(ip), bits)
+        if gained is None:
+            return
+        self.dirty = True
+        for name, bit in PEER_BIT.items():
+            if gained & bit:
+                self.cause["ct_each" if name.startswith("ct_") else name] = [conn, torrent]
+
+    def _bump(self, name, v, conn=None, torrent=None):
         if v is None:
             return
         cur = self.vals.get(name)
-        if cur is None or (v > cur if mode == "max" else v < cur):
+        if cur is None or v > cur:
             self.vals[name] = v
             self.cause[name] = [conn, torrent]
             self.dirty = True
@@ -1313,6 +1743,12 @@ class Achievements:
     def value(self, metric):
         if metric in SET_METRICS:
             return len(self.sets.get(metric, ()))
+        if metric == "ips":
+            return self.book.total
+        if metric in PEER_BIT:
+            return self.book.n[metric]
+        if metric == "ct_each":
+            return min(self.book.n["ct_" + x] for x in CONTINENT_FAMS.values())
         if metric == "regions":
             return len(self.regions)
         if metric == "continents":
@@ -1343,13 +1779,13 @@ class Achievements:
 
     def note_ip(self, ip):
         with self.lock:
-            self._add("ips", ip_hash(ip))
+            self._flag(ip, 0)
 
     # -- inputs
     def on_connection(self, pv, conn, torrent, home):
         out = []
         with self.lock:
-            hh = ip_hash(pv.get("ip") or "")
+            bits = 0
             self.cause["ips"] = [conn, torrent]
             cc = pv.get("cc")
             if cc and cc not in self.regions and cc in COUNTRIES:
@@ -1366,16 +1802,14 @@ class Achievements:
                 if pv.get("city"):
                     self._add("cities", "%s|%s" % (pv["city"], cc), conn, torrent)
                     if home and home.get("city") and pv["city"].lower() == home["city"].lower():
-                        self._add("hometown", hh, conn, torrent)
-                if pv.get("dist") is not None:
-                    self._bump("dist_max", pv["dist"], conn, torrent)
-                    self._bump("near_min", pv["dist"], conn, torrent, "min")
+                        bits |= PEER_BIT["hometown"]
+                bits |= self._place_bits(None, pv.get("dist"), pv.get("city"))
+            bits |= self._place_bits(cc, None, None)
             off = pv.get("tzo")
             if off is not None:
-                self._add("tz", off, conn, torrent)
                 utc = datetime.now(timezone.utc)
                 if 2 <= (utc.hour + utc.minute / 60 + off / 3600) % 24 < 5:
-                    self._add("night", hh, conn, torrent)
+                    bits |= PEER_BIT["night"]
             cl = (pv.get("cl") or "").strip()
             if cl:
                 base = cl.split(" ")[0].split("/")[0]
@@ -1391,7 +1825,9 @@ class Achievements:
                              ("v6", ":" in (pv.get("ip") or "")), ("enc", pv.get("enc")), ("inc", "I" in fl),
                              ("dht", "H" in fl), ("pex", "X" in fl), ("lan", "L" in fl)):
                 if ok:
-                    self._add(name, hh, conn, torrent)
+                    bits |= PEER_BIT[name]
+            if pv.get("ip"):
+                self._flag(pv["ip"], bits, conn, torrent)
             self._check(out)
         return out
 
@@ -1400,10 +1836,11 @@ class Achievements:
         if rtt is None:
             return out
         with self.lock:
-            self._bump("ping_min", rtt, conn, torrent, "min")
-            self._bump("ping_max", rtt, conn, torrent)
-            if dist and dist > 500 and rtt > 0:
-                self._bump("eff_max", round(min(100.0, dist / 100 / rtt * 100), 1), conn, torrent)
+            bits = PEER_BIT["ping_fast"] if rtt < FAST_MS else PEER_BIT["ping_slow"] if rtt >= SLOW_MS else 0
+            if dist and dist > 500 and 50 <= dist / 100 / max(rtt, 0.01) * 100 <= 100:
+                bits |= PEER_BIT["ping_light"]
+            if bits and conn.get("ip"):
+                self._flag(conn["ip"], bits, conn, torrent)
             self._check(out)
         return out
 
@@ -1411,7 +1848,7 @@ class Achievements:
         out = []
         t = now()
         with self.lock:
-            dt = 0 if self.last_tick is None else min(30, t - self.last_tick)
+            dt = 0 if self.last_tick is None else max(0, min(30, t - self.last_tick))
             self.last_tick = t
             v = self.vals
             v["run_time"] = v.get("run_time", 0) + dt
@@ -1453,8 +1890,9 @@ class Achievements:
             self._bump("cc_at_once", len({p["cc"] for p in peers if p["cc"]}))
             gl = eng.globe_view()
             self._bump("globe_pct", gl["pct"] or None)
-            self._bump("ct_at_once", gl["ct"] or None)
+            self._bump("shore_hold", round(gl["shore"]) or None)
             self._bump("tz_at_once", gl["tz"] or None)
+            self._bump("tz_live", len({tz_hour(p["tzo"]) for p in peers if p["tzo"] is not None}) or None)
             self._bump("globe_hold", round(gl["hold"]) or None)
             enc = sum(1 for p in peers if p["enc"])
             self._bump("enc_at_once", enc)
@@ -1493,7 +1931,7 @@ class Achievements:
             fid, tier = key.rsplit(":", 1)
             f = FAM_BY_ID.get(fid)
             if f:
-                pts += TIER_POINTS[tier_index(len(f[6]), int(tier) - 1)]
+                pts += TIER_POINTS[tier_index(len(family_goals(f)), int(tier) - 1)]
         return pts
 
     def rank(self):
@@ -1511,7 +1949,7 @@ class Achievements:
             total = sum(len(family_goals(f)) for f in FAMILIES)
             return {"unlocked": len(self.unlocked), "total": total, "regions": len(self.regions),
                     "regions_total": len(COUNTRIES), "continents": len(self.continents),
-                    "unique": len(self.sets.get("ips", ())), "cc": sorted(self.regions), "rank": self.rank(),
+                    "unique": self.book.total, "cc": sorted(self.regions), "rank": self.rank(),
                     "land": land_pct(self.regions)}
 
     def full(self):
@@ -1678,11 +2116,30 @@ BANNER = r"""
 
 # --------------------------------------------------------------------------- VPN adapters + kill switch
 
-VPN_WORDS = ("nordlynx", "nordvpn", "wireguard", "openvpn", "tap-windows", "wintun", "proton", "mullvad", "expressvpn",
+VPN_WORDS = ("nordlynx", "nordvpn", "nordwhisper", "wireguard", "openvpn", "tap-windows", "wintun", "proton", "mullvad", "expressvpn",
              "surfshark", "windscribe", "private internet access", "ivpn", "cyberghost", "tunnelbear", "hotspot shield",
              "vpn", "wg0", "tun0", "tun1", "ppp0")
 NOT_VPN = ("miniport", "teredo", "isatap", "6to4", "loopback", "pseudo", "kernel debug", "bluetooth", "hyper-v",
            "virtualbox", "vmware", "wsl")
+
+
+def _unicast(p):
+    """The addresses in a Windows IP_ADAPTER_UNICAST_ADDRESS list."""
+    class UA(ctypes.Structure):
+        pass
+    UA._fields_ = [("Length", ctypes.c_ulong), ("Flags", ctypes.c_ulong), ("Next", ctypes.c_void_p),
+                   ("Sockaddr", ctypes.c_void_p), ("SockaddrLength", ctypes.c_int)]
+    out = []
+    while p and len(out) < 64:
+        u = UA.from_address(p)
+        raw = ctypes.string_at(u.Sockaddr, u.SockaddrLength) if u.Sockaddr else b""
+        fam = int.from_bytes(raw[:2], "little")
+        if fam == 2 and len(raw) >= 8:
+            out.append(str(ipaddress.IPv4Address(raw[4:8])))
+        elif fam == 23 and len(raw) >= 24:
+            out.append(str(ipaddress.IPv6Address(raw[8:24])))
+        p = u.Next
+    return out
 
 
 def list_adapters():
@@ -1703,7 +2160,7 @@ def list_adapters():
         size = ctypes.c_ulong(32768)
         for _ in range(3):
             buf = ctypes.create_string_buffer(size.value)
-            rc = fn(0, 0x000F, None, buf, ctypes.byref(size))
+            rc = fn(0, 0x000E, None, buf, ctypes.byref(size))      # skip anycast, multicast and DNS addresses
             if rc == 111:  # buffer too small
                 continue
             if rc != 0:
@@ -1712,7 +2169,8 @@ def list_adapters():
             while p:
                 a = p.contents
                 out.append({"name": a.FriendlyName or "", "desc": a.Description or "",
-                            "guid": (a.AdapterName or b"").decode("ascii", "replace"), "up": a.OperStatus == 1})
+                            "guid": (a.AdapterName or b"").decode("ascii", "replace"), "up": a.OperStatus == 1,
+                            "ppp": a.IfType == 23, "ips": _unicast(a.FirstUnicast)})
                 p = a.Next
             return out
         return out
@@ -1734,7 +2192,146 @@ def load_text(path):
 
 def is_vpn_adapter(a):
     s = (a["name"] + " " + a["desc"]).lower()
-    return any(w in s for w in VPN_WORDS) and not any(w in s for w in NOT_VPN)
+    return bool(a.get("ppp")) or any(w in s for w in VPN_WORDS) and not any(w in s for w in NOT_VPN)
+
+
+def tcp_links():
+    """[(pid, state, local ip, local port, remote ip, remote port)] for every TCP connection on this PC, the same list
+    netstat shows. None where that can't be read (not Windows)."""
+    if sys.platform != "win32":
+        return None
+    fn = ctypes.windll.iphlpapi.GetExtendedTcpTable
+    port = lambda v: socket.ntohs(v & 0xFFFF)
+    out = []
+    for fam, row in ((2, 24), (23, 56)):
+        size = ctypes.c_ulong(65536)
+        for _ in range(6):
+            buf = ctypes.create_string_buffer(size.value)
+            rc = fn(buf, ctypes.byref(size), False, fam, 5, 0)      # TCP_TABLE_OWNER_PID_ALL
+            if rc != 122:      # 122: more connections than fit, size now says how much is needed
+                break
+            size.value += 8192
+        if rc != 0:
+            if fam == 2:
+                return None
+            continue
+        raw = buf.raw
+        for i in range(int.from_bytes(raw[:4], "little")):
+            r = raw[4 + i * row:4 + (i + 1) * row]
+            if fam == 2:
+                st, la, lp, ra, rp, pid = struct.unpack("<L4sL4sLL", r)
+                out.append((pid, st, str(ipaddress.IPv4Address(la)), port(lp), str(ipaddress.IPv4Address(ra)), port(rp)))
+            else:
+                la, _, lp, ra, _, rp, st, pid = struct.unpack("<16sLL16sLLLL", r)
+                la, ra = ipaddress.IPv6Address(la), ipaddress.IPv6Address(ra)
+                out.append((pid, st, str(la.ipv4_mapped or la), port(lp), str(ra.ipv4_mapped or ra), port(rp)))
+    return out
+
+
+def process_path(pid):
+    """The program a process runs, or "" if Windows won't say."""
+    k = ctypes.WinDLL("kernel32")
+    k.OpenProcess.restype, k.OpenProcess.argtypes = ctypes.c_void_p, [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+    k.CloseHandle.argtypes = [ctypes.c_void_p]
+    k.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_wchar_p, ctypes.c_void_p]
+    h = k.OpenProcess(0x1000, False, pid)      # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ""
+    try:
+        size = ctypes.c_ulong(1024)
+        buf = ctypes.create_unicode_buffer(size.value)
+        return buf.value if k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else ""
+    finally:
+        k.CloseHandle(h)
+
+
+class _Proc(ctypes.Structure):
+    _fields_ = [("size", ctypes.c_ulong), ("usage", ctypes.c_ulong), ("pid", ctypes.c_ulong), ("heap", ctypes.c_size_t),
+                ("module", ctypes.c_ulong), ("threads", ctypes.c_ulong), ("parent", ctypes.c_ulong), ("prio", ctypes.c_long),
+                ("flags", ctypes.c_ulong), ("name", ctypes.c_wchar * 260)]
+
+
+def running():
+    """[(name, pid)] of every program that's running, with any letters in its name (tasklist's answer loses some)."""
+    if sys.platform != "win32":
+        return []
+    k = ctypes.WinDLL("kernel32")
+    k.CreateToolhelp32Snapshot.restype, k.CreateToolhelp32Snapshot.argtypes = ctypes.c_void_p, [ctypes.c_ulong, ctypes.c_ulong]
+    for f in (k.Process32FirstW, k.Process32NextW):
+        f.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    k.CloseHandle.argtypes = [ctypes.c_void_p]
+    h, out = k.CreateToolhelp32Snapshot(2, 0), []      # TH32CS_SNAPPROCESS
+    if h in (None, ctypes.c_void_p(-1).value):
+        return []
+    try:
+        p = _Proc(size=ctypes.sizeof(_Proc))
+        more = k.Process32FirstW(h, ctypes.byref(p))
+        while more:
+            out.append((p.name, p.pid))
+            more = k.Process32NextW(h, ctypes.byref(p))
+    finally:
+        k.CloseHandle(h)
+    return out
+
+
+class Routes:
+    """Which network adapter qBittorrent's connections really use. That's what decides which address peers see. A website
+    can only tell what this app's own traffic looks like, and VPN apps can send some programs around the tunnel."""
+    LISTEN, OPEN = 2, (3, 4, 5)      # OPEN: connecting, being connected to, connected
+
+    def __init__(self, eng):
+        self.eng, self.pid = eng, None
+        self.first, self.vpn_since, self.had_vpn, self.bad = {}, None, None, 0
+
+    def _find(self, links):
+        """qBittorrent's process: the one that answers at its Web UI address, if that's on this PC."""
+        try:
+            u = urllib.parse.urlsplit(self.eng.src.url)
+            port = u.port or (443 if u.scheme == "https" else 80)
+        except (AttributeError, ValueError):
+            return None, None
+        if u.hostname not in ("127.0.0.1", "localhost", "::1"):
+            return None, None
+        for pid, st, la, lp, _, _ in links:
+            if st == self.LISTEN and lp == port and la in ("127.0.0.1", "0.0.0.0", "::", "::1"):
+                if self.pid != pid:
+                    path = process_path(pid)
+                    if path and "qbittorrent" not in os.path.basename(path).lower():
+                        return None, None      # Docker, WSL or a reverse proxy: its own connections aren't the torrents'
+                    self.pid = pid
+                return pid, port
+        return None, None
+
+    def read(self, adapters, is_vpn):
+        """{"vpn": connections through a VPN adapter, "other": {adapter: connections around it}, "sure": bool}, or None if it
+        can't be told on this PC."""
+        links = tcp_links()
+        pid, web = self._find(links) if links else (None, None)
+        if pid is None:
+            self.bad = 0
+            return None
+        t, by_ip = now(), {ip: a for a in adapters for ip in a.get("ips", ())}
+        up = any(a["up"] and is_vpn(a) for a in adapters)
+        if up and self.had_vpn is False:
+            self.vpn_since = t
+        elif not up:
+            self.vpn_since = None
+        self.had_vpn = up
+        cur, vpn, other = {}, 0, collections.Counter()
+        for p, st, la, lp, ra, rp in links:
+            if p != pid or st not in self.OPEN or lp == web or not is_public(ra) or la not in by_ip:
+                continue
+            key = (la, lp, ra, rp)
+            cur[key] = first = self.first.get(key, t)
+            if is_vpn(by_ip[la]):
+                vpn += 1
+            elif self.vpn_since and first < self.vpn_since and t - self.vpn_since < 300:
+                pass      # opened before the VPN connected: these die on their own, new ones go through the VPN
+            else:
+                other[by_ip[la]["name"]] += 1
+        self.first = cur
+        self.bad = self.bad + 1 if other else 0
+        return {"vpn": vpn, "other": dict(other), "sure": self.bad >= 2}      # seen twice in a row, 2 s apart
 
 
 class KillSwitch:
@@ -1756,11 +2353,31 @@ class KillSwitch:
         self.trips = 0
         self.why = None
         self.last_name = cfg.get("last_adapter")
+        self.routes = Routes(eng)
+        self.shield = {"state": "unknown", "why": "not checked yet", "basis": None, "outside": False}
+        self.net, self.trip_net, self.trip_leak, self.retry = None, None, False, False
         self.armed_since = now() if self.armed else None
+        self.start_failed = False
 
     def config(self):
         return {"armed": self.armed, "resume": self.resume, "iface": self.iface, "check_ip": self.check_ip,
                 "last_adapter": self.last_name}
+
+    HAND = ("tripped", "reason", "stopped", "trip_t", "trips", "trip_leak", "retry", "armed_since", "net", "trip_net")
+
+    def hand_over(self):
+        """For the next version when the app updates itself: which torrents were stopped, and why."""
+        return {k: getattr(self, k) for k in self.HAND}
+
+    def take_over(self, d):
+        nets = lambda v: None if v is None else tuple((str(g), tuple(str(i) for i in ips)) for g, ips in v)
+        try:
+            v = {k: d[k] for k in self.HAND}
+            v["net"], v["trip_net"], v["stopped"] = nets(v["net"]), nets(v["trip_net"]), [str(h) for h in v["stopped"]]
+        except (KeyError, TypeError, ValueError):
+            return
+        for k in self.HAND:
+            setattr(self, k, v[k])
 
     def _note(self, level, msg):
         self.log.append({"t": now(), "level": level, "msg": msg})
@@ -1796,21 +2413,32 @@ class KillSwitch:
         if a and a.get("guid") and a["up"] and a["name"] != self.last_name:
             self.last_name = a["name"]
             self.eng.save_cfg()
-        own = self.eng.own
-        ip_ok = None
-        if self.check_ip and own:
-            ip_ok = bool(own.get("proxy") or own.get("hosting"))
+        net = tuple(sorted((x["guid"], tuple(ip for ip in x.get("ips", ()) if ":" not in ip)) for x in self.adapters
+                           if x["up"] and x.get("ips")))
+        if net != self.net:      # connected, disconnected or switched: what we knew about the public IP is out of date
+            if self.net is not None:
+                self.eng.own_changed()
+            self.net, self.trip_net = net, None
+        sh = self._look()
+        if self.tripped and self.trip_leak and net == self.trip_net and sh["basis"] not in ("bound", "links"):
+            # stopped torrents have no connections to look at, and nothing changed since: starting them would leak again
+            sh = dict(sh, state="leak", basis="links", why="torrents went around the VPN, so they stay stopped until you lock "
+                                                          "qBittorrent to the VPN or reconnect it")
+        self.shield = sh
         adapter_ok = None if a is None else a["up"]
         if adapter_ok is False:
             ok, why = False, "VPN adapter '%s' is down" % a["name"]
-        elif ip_ok is False:
-            ok, why = False, "public IP %s is not a VPN address (%s)" % (mask_ip(own.get("query")), own.get("isp") or "?")
-        elif adapter_ok is None and ip_ok is None:
-            ok, why = None, "no VPN adapter found and public IP not checked yet"
+        elif sh["state"] in ("leak", "home") and (self.check_ip or self.tripped and self.trip_leak):
+            ok, why = False, sh["why"]
+        elif sh["state"] == "vpn":
+            ok, why = True, sh["why"]
+        elif adapter_ok:
+            ok, why = True, "%s is up · %s" % (a["name"], sh["why"])
         else:
-            ok, why = True, "VPN up"
+            ok, why = None, "no VPN adapter found · " + sh["why"]
         self.vpn_ok, self.why = ok, why
         if self.armed and ok is False and not self.tripped:
+            self.trip_leak, self.trip_net = adapter_ok is not False and sh["state"] == "leak", net
             self._trip(why)
         elif self.tripped and ok:
             if self.healthy_since is None:
@@ -1820,22 +2448,84 @@ class KillSwitch:
                 self._recover()
         elif not ok:
             self.healthy_since = None
+            if self.tripped and (self.retry or ok is False):
+                self._stop_again()
+
+    def is_vpn(self, a):
+        return is_vpn_adapter(a) or bool(self.iface) and a["name"] == self.iface
+
+    def bound(self):
+        """The VPN adapter qBittorrent is locked to, if it's locked to one that's up."""
+        pr = self.eng.prefs or {}
+        want = {(pr.get(k) or "").lower().strip().strip("{}") for k in ("current_interface_name", "current_network_interface")}
+        want.discard("")
+        for a in self.adapters:
+            if a["up"] and self.is_vpn(a) and want & {a["name"].lower(), a["desc"].lower(), a["guid"].lower().strip("{}")}:
+                return a["name"]
+        return None
+
+    def _look(self):
+        """What peers see, from the best evidence there is: the adapter qBittorrent is locked to, then the one its
+        connections use, and only then this PC's public IP. state is vpn, leak (around a VPN that's on), home (no VPN) or
+        unknown. outside: this app's own traffic goes around the VPN, so its public IP isn't the one your peers see."""
+        e = self.eng
+        vpn = next((a["name"] for a in self.adapters if a["up"] and self.is_vpn(a)), None)
+        r = None if e.demo else self.routes.read(self.adapters, self.is_vpn)
+        own, kind = e.own_fresh(), e.own_kind()
+        out = bool(vpn and own and kind == "home")
+        say = lambda state, why, basis: {"state": state, "why": why, "basis": basis, "outside": out, "links": r}
+        b = self.bound()
+        if b:
+            return say("vpn", "qBittorrent is locked to %s" % b, "bound")
+        if r and r["other"] and vpn:
+            if not r["sure"]:      # look again in 2 s before saying so
+                return dict(self.shield, links=r)
+            n = sum(r["other"].values())
+            return say("leak", "%d of qBittorrent's connections go%s out through %s, around %s" % (
+                n, "es" if n == 1 else "", " and ".join(sorted(r["other"])), vpn), "links")
+        if r and r["vpn"]:
+            return say("vpn", "qBittorrent's connections go through %s" % vpn, "links")
+        if own and kind == "vpn":
+            return say("vpn", "public IP %s belongs to your VPN" % mask_ip(own["query"]), "ip")
+        if own and r is not None and vpn:
+            return say("unknown", "no torrent connections to check right now", None)
+        if own and e.own_bad >= 2:
+            return say("home", "public IP %s is not a VPN address (%s)" % (mask_ip(own["query"]), own.get("isp") or "unknown network"), "ip")
+        return say("unknown", "checking the public IP" if e.own_fail < 2 else "the public IP can't be checked right now" if e.geo_enabled
+                   else "public IP checks are off (--no-geo)", None)
 
     def _active_hashes(self):
-        idle = ("pausedUP", "pausedDL", "stoppedUP", "stoppedDL", "error", "missingFiles", "moving")
+        idle = ("pausedUP", "pausedDL", "stoppedUP", "stoppedDL", "error", "missingFiles")      # "moving" still talks to peers
         return [h for h, t in self.eng.torrents.items() if t.get("state") not in idle]
 
     def _trip(self, why):
         hashes = self._active_hashes()
         self.tripped, self.reason, self.trip_t, self.trips = True, why, now(), self.trips + 1
-        self.healthy_since = None
+        self.healthy_since, self.retry = None, False
         try:
             if hashes:
                 self.eng.src.stop(hashes)
             self.stopped = hashes
             self._note("alert", "TRIPPED: %s → stopped %d torrent(s)" % (why, len(hashes)))
         except Exception as e:
-            self._note("alert", "TRIPPED: %s, but stopping torrents failed: %s" % (why, e))
+            self.retry = True
+            self._note("alert", "TRIPPED: %s, but stopping torrents failed: %s. Trying again every 2 s" % (why, e))
+
+    def _stop_again(self):
+        """As long as the VPN is away: stop what couldn't be stopped at first, and what was added or started since."""
+        hashes = self._active_hashes()
+        new = [h for h in hashes if h not in self.stopped]
+        try:
+            if hashes:
+                self.eng.src.stop(hashes)
+        except Exception:
+            return
+        self.stopped = self.stopped + new
+        if self.retry:
+            self._note("alert", "stopped %d torrent(s) after trying again" % len(hashes))
+        elif new:
+            self._note("alert", "stopped %d more torrent(s): the VPN is still away" % len(new))
+        self.retry = False
 
     def _recover(self):
         n = len(self.stopped)
@@ -1843,11 +2533,16 @@ class KillSwitch:
             try:
                 self.eng.src.start(self.stopped)
                 self._note("ok", "VPN back for 15 s → restarted the %d torrent(s) it had stopped" % n)
-            except Exception as e:
-                self._note("alert", "restarting torrents failed: %s" % e)
+            except Exception as e:      # stay tripped, so the next check tries again
+                if not self.start_failed:
+                    self._note("alert", "restarting torrents failed: %s. Trying again every 2 s" % e)
+                self.start_failed = True
+                return
+        elif not n:
+            self._note("ok", "VPN back. There were no torrents to restart")
         else:
             self._note("ok", "VPN back. %d torrent(s) stay stopped (auto-restart is off)" % n)
-        self.tripped, self.stopped, self.healthy_since = False, [], None
+        self.tripped, self.stopped, self.healthy_since, self.start_failed = False, [], None, False
 
     def set(self, d):
         if d.get("forget"):
@@ -1857,7 +2552,10 @@ class KillSwitch:
             if a != self.armed:
                 self.armed = a
                 self.armed_since = now() if a else None
-                self._note("ok" if a else "info", "armed: torrents stop if the VPN drops" if a else "disarmed")
+                off = "turned off by you; stopped torrents left as they are" if self.tripped else "disarmed"
+                self._note("ok" if a else "info", "armed: torrents stop if the VPN drops" if a else off)
+                if not a:      # or it would go on stopping them
+                    self.tripped, self.stopped, self.healthy_since, self.start_failed = False, [], None, False
         for k in ("resume", "check_ip"):
             if k in d:
                 setattr(self, k, bool(d[k]))
@@ -1872,15 +2570,22 @@ class KillSwitch:
         a = self.adapter
         return dict(self.config(), tripped=self.tripped, reason=self.reason, trip_t=self.trip_t, stopped=len(self.stopped),
                     vpn_ok=self.vpn_ok, why=getattr(self, "why", None), trips=self.trips, armed_since=self.armed_since,
-                    adapter=a, adapters=[x for x in self.adapters if is_vpn_adapter(x) or x is a][:12],
+                    adapter=a, adapters=[x for x in self.adapters if is_vpn_adapter(x) or x is a][:12], shield=self.shield,
                     log=list(self.log)[-25:], healthy_since=self.healthy_since)
 
 
 # --------------------------------------------------------------------------- engine
 
 
+GEO_KEEP = 50000       # saved locations of peers, newest first
 GLOBE_WINDOW = 60      # a country counts towards the globe for a minute after data last moved there
 GLOBE_HOLD_PCT = 25    # "Hold The Globe" needs at least this much
+
+
+def _addr(k):
+    """The address in a peer's key, "ip:port", for answers that leave either out."""
+    ip, _, port = k.rpartition(":")
+    return {"ip": ip.strip("[]"), "port": int(port) if port.isdigit() else 0}
 
 
 class Engine:
@@ -1890,22 +2595,25 @@ class Engine:
         self.args = args
         self.lock = threading.RLock()
         self.torrents, self.server, self.md_rid, self.md_primed = {}, {}, 0, False
+        self.fetching = set()      # torrents that were seen downloading
         self.tabs = {}
         self.conns = {}
         self.ipmeta = {}
         self.events = collections.deque(maxlen=5000)
         self.seq = 0
-        self.pending = []
+        self.pending, self.leeches = [], []
         self.selected = "all"
         self.hist = collections.deque(maxlen=600)
         self.churn = collections.deque(maxlen=5000)
         self.durations = collections.deque(maxlen=1000)
         self.props, self.trackers, self.pieces = {}, [], None
         self.prefs, self.qb_version, self.api_version = {}, "", ""
-        self.own, self.shield_since = None, None
-        self.error = None
+        self.own, self.shield_since = None, None      # own: the last public IP that was found
+        self.own_t, self.own_fail, self.own_bad, self.own_next, self.own_busy, self.own_gen = 0, 0, 0, 0, False, 0
+        self.error = self.save_err = None
         self.rr = 0
         self.started = now()
+        self.clock, self.t = now() - ticking(), now()      # t: when this round began
         self.ticks = 0
         self.tick_ms = collections.deque(maxlen=120)
         self.timers = collections.defaultdict(float)
@@ -1915,6 +2623,7 @@ class Engine:
         self.geo_enabled = not args.no_geo
         self.geo_cache_path = None if self.demo else os.path.join(data_dir(), "geo-cache.json")
         self.geo_cache = {} if self.demo else load_json(self.geo_cache_path, {})
+        self.geo_new = 0
         self.geo_q = collections.OrderedDict()
         self.geo_api = None if self.demo else IpApiGeo()
         self.pinger = None if (self.demo or args.no_ping) else Pinger()
@@ -1928,13 +2637,17 @@ class Engine:
         self.autoban = bool(self.cfg.get("autoban", False))
         self.bans = collections.deque(maxlen=300)
         self.ip_hist = collections.deque(maxlen=60)
-        self.live_cc, self.live_tz, self.hold_since = {}, {}, None
+        self.live_cc, self.live_tz, self.hold_since, self.shore_since, self.globe_t = {}, {}, None, None, 0
         self.plus = Plus(self)
         self.places = Places(self)
         self.qbsetup = QbSetup(self)
+        self.upd, self.page_t = Updater(self), 0      # page_t: when a dashboard last asked for news
         self.emit("sys", msg="Seed the World %s online · %s" % (VERSION, "demo swarm" if self.demo else "qBittorrent " + args.qb))
         if args.no_geo:
             self.emit("sys", msg="geo lookups off (--no-geo): countries come from qBittorrent, no city/ISP")
+        if self.ach.relocked:
+            self.emit("sys", msg="achievements are much harder now: %d tiers are locked again, everything you've counted "
+                                 "so far still counts" % self.ach.relocked)
 
     def emit(self, kind, **kw):
         with self.lock:
@@ -1955,10 +2668,21 @@ class Engine:
             return
         self.cfg["killswitch"] = self.ks.config()
         self.cfg["autoban"] = self.autoban
+        self._saving(lambda: save_json(self.args.cfg_path, self.cfg))
+
+    def _saving(self, fn):
+        """One file written, or said once why not: a full disk, a blocked folder."""
         try:
-            save_json(self.args.cfg_path, self.cfg)
-        except OSError:
-            pass
+            fn()
+            return True
+        except Exception as x:
+            if not isinstance(x, OSError):
+                traceback.print_exc()
+            why = getattr(x, "strerror", None) or str(x)
+            if self.save_err != why:
+                self.save_err = why
+                self.emit("err", msg="can't save your settings and progress in %s: %s" % (data_dir(), why))
+            return False
 
     def use_qb(self, url, user, pw):
         """Switch to (or reconnect to) a qBittorrent Web UI and remember it, password encrypted."""
@@ -1967,7 +2691,9 @@ class Engine:
             self.src = qb
             self.md_rid, self.md_primed, self.tabs, self.conns = 0, False, {}, {}
             self.qb_version = ""
-            self.timers["prefs"] = 0
+            self.timers["prefs"], self.plus.rss_seen = 0, ({}, {})
+            if url.rstrip("/") != str(self.args.qb or "").rstrip("/"):
+                self.plus.new_qb, self.plus.last_ul, self.plus.last_dl = True, None, None
         self.args.qb = url
         self.cfg["qb"] = {"url": url, "user": user or "", "pw_s": seal(pw) if pw else ""}
         self.save_cfg()
@@ -1978,8 +2704,9 @@ class Engine:
     # -- main loop
     def run(self):
         while True:
-            t0 = now()
+            t0 = ticking()
             try:
+                self._clock_set()
                 self.tick()
                 if self.error:
                     self.emit("sys", msg="connection to qBittorrent restored")
@@ -1996,18 +2723,59 @@ class Engine:
             except Exception as e:  # keep the loop alive no matter what
                 traceback.print_exc()
                 self.error = "internal error: %s" % e
-            el = now() - t0
+            el = ticking() - t0
             self.tick_ms.append(el * 1000)
             time.sleep(max(0.05, 1.0 - el))
 
+    def _clock_set(self):
+        """Did somebody set the PC's clock? Windows does it too, minutes after a start next to Linux. Every moment this app
+        measures from moves along, or the kill switch would wait hours for its next look."""
+        clock = now() - ticking()
+        d, self.clock = clock - self.clock, clock
+        if abs(d) < 2:
+            return
+        ks, pl, t = self.ks, self.plus, now()
+        mv = lambda v: v and min(v + d, t)      # never into the future: it may have been noted after the clock was set
+        with self.lock:
+            self.own_next = self.upd.next = 0
+            for x, names in ((self, "own_t started shield_since hold_since shore_since globe_t page_t"),
+                             (ks, "healthy_since trip_t armed_since"), (ks.routes, "vpn_since"), (self.ach, "last_tick"),
+                             (self.upd, "checked"), (self.places, "tried")):
+                for n in names.split():
+                    setattr(x, n, mv(getattr(x, n)))
+            for x in (self.timers, pl.timers, pl.hr_t, ks.routes.first, self.live_tz):
+                x.update({k: mv(v) for k, v in x.items()})
+            self.live_cc = {cc: tuple(mv(v) for v in x) for cc, x in self.live_cc.items()}
+            for m in self.ipmeta.values():
+                m.update({k: mv(m[k]) for k in ("first", "left", "ping_t") if k in m})
+            for c in list(self.conns.values()) + list(pl.trk.values()):
+                k = "t0" if "t0" in c else "t"
+                c[k] = mv(c[k])
+            for x in [self.churn, self.pending, self.hist] + [c[k] for c in self.conns.values() for k in ("prog", "hist")]:
+                for i, v in enumerate(list(x)):
+                    x[i] = (mv(v[0]),) + tuple(v[1:])
+
     def tick(self):
-        t = now()
+        t = self.t = now()
         self.ticks += 1
         md = self.src.call("sync/maindata", {"rid": self.md_rid})
         with self.lock:
             self._apply_maindata(md)
+        if t - self.timers["ks"] >= 2:      # first of all: whatever goes wrong below, the kill switch keeps watching
+            self.timers["ks"] = t
+            with self.lock:
+                self.ks.check()
+                on = self.ks.shield["state"] == "vpn" and self.ks.vpn_ok is not False
+                self.shield_since = (self.shield_since or t) if on else None
         for h in self._choose_hashes():
-            r = self.src.call("sync/torrentPeers", {"hash": h, "rid": self.tabs.get(h, {}).get("rid", 0)})
+            # rid 0, the whole list every time: qBittorrent remembers only one last answer for all torrents together, so its
+            # "what changed since" can be measured against another torrent's peers
+            try:
+                r = self.src.call("sync/torrentPeers", {"hash": h, "rid": 0})
+            except QbError as x:
+                if "not found" in str(x):      # removed in the last moment: the next list won't have it
+                    continue
+                raise
             with self.lock:
                 self._apply_peers(h, r)
         with self.lock:
@@ -2016,6 +2784,9 @@ class Engine:
             self._globe_tick()
             ss = self.server
             self.hist.append((round(t, 1), ss.get("dl_info_speed", 0), ss.get("up_info_speed", 0)))
+            leeches, self.leeches = self.leeches, []
+        if leeches:
+            self.ban(leeches, auto=True)
         sel = self.selected
         if sel != "all" and sel in self.torrents and (t - self.timers["pieces"] > 2 or (self.pieces or [None])[0] != sel):
             self.timers["pieces"] = t
@@ -2046,16 +2817,14 @@ class Engine:
                         self.qb_version, self.api_version, len(self.torrents)))
             except QbError:
                 pass
-        if t - self.timers["own"] > (20 if self.ks.armed else 300):
-            self.timers["own"] = t
+        if not self.own_busy and t >= min(self.own_next, self.timers["own"] + 20 if self.ks.armed else self.own_next):
+            self.timers["own"], self.own_next, self.own_busy = t, t + 300, True
             threading.Thread(target=self._refresh_own, daemon=True).start()
-        if t - self.timers["ks"] >= 2:
-            self.timers["ks"] = t
-            with self.lock:
-                self.ks.check()
         if t - self.timers["ach"] > 3:
             self.timers["ach"] = t
             with self.lock:
+                if self.ach.need_geo and self.home:
+                    self.ach.fill_geo(self.geo_cache, self.home)
                 for ev in self.ach.on_tick(self, self.peer_views("all")):
                     self.emit(ev.pop("k"), **ev)
         try:
@@ -2070,6 +2839,9 @@ class Engine:
         if t - self.timers["save"] > 30:
             self.timers["save"] = t
             self.save()
+        if t - self.timers["tidy"] > 300:
+            self.timers["tidy"] = t
+            self._tidy()
 
     # -- the globe meter: countries data moved to or from in the last minute
     def _globe_tick(self):
@@ -2086,35 +2858,59 @@ class Engine:
                 old = self.live_cc.get(cc) or (0, 0)
                 self.live_cc[cc] = (t if up else old[0], t if dl else old[1])
                 if g.get("offset") is not None:
-                    self.live_tz[g["offset"]] = t
+                    self.live_tz[tz_hour(g["offset"])] = t
         self.live_cc = {cc: x for cc, x in self.live_cc.items() if t - max(x) <= GLOBE_WINDOW}
         self.live_tz = {o: x for o, x in self.live_tz.items() if t - x <= GLOBE_WINDOW}
-        if land_pct(self.live_cc) >= GLOBE_HOLD_PCT:
-            self.hold_since = self.hold_since or t
-        else:
-            self.hold_since = None
+        if t - self.globe_t > GLOBE_WINDOW:      # the PC slept or qBittorrent was away: that's a break
+            self.hold_since = self.shore_since = None
+        self.globe_t = t
+        self.hold_since = (self.hold_since or t) if land_pct(self.live_cc) >= GLOBE_HOLD_PCT else None
+        self.shore_since = (self.shore_since or t) if self._shores(self.live_cc) == len(CONTINENT_FAMS) else None
+
+    @staticmethod
+    def _shores(ccs):
+        return len({COUNTRIES[cc].get("ct") for cc in ccs} & set(CONTINENT_FAMS))
 
     def globe_view(self):
         t = now()
         live = {cc: x for cc, x in self.live_cc.items() if t - max(x) <= GLOBE_WINDOW}
         pct = land_pct(live)
+        best = max(self.ach.vals.get("globe_pct") or 0, pct)
         return {"pct": pct, "cc": sorted(live), "up": sorted(cc for cc, x in live.items() if t - x[0] <= GLOBE_WINDOW),
-                "ct": len({COUNTRIES[cc].get("ct") for cc in live} & set(CONTINENT_FAMS)),
+                "ct": self._shores(live),
                 "tz": sum(1 for x in self.live_tz.values() if t - x <= GLOBE_WINDOW),
                 "hold": t - self.hold_since if self.hold_since and pct >= GLOBE_HOLD_PCT else 0,
-                "best": self.ach.vals.get("globe_pct") or 0}
+                "shore": t - self.shore_since if self.shore_since and self._shores(live) == len(CONTINENT_FAMS) else 0,
+                "best": best, "next": next((g for g in GLOBE_GOALS if g > best), None)}
 
-    def save(self):
-        try:
-            self.ach.save()
-            self.plus.save()
-            self.places.save()
-            if self.geo_cache_path:
-                with self.lock:
-                    items = sorted(self.geo_cache.items(), key=lambda kv: kv[1].get("_t", 0))[-50000:]
-                save_json(self.geo_cache_path, dict(items))
-        except Exception:
-            traceback.print_exc()
+    def save(self, everything=False):
+        """Every 30 s, and with everything=True when quitting. One file that can't be written doesn't stop the others."""
+        fns = (self.ach.save, lambda: self.plus.save(everything=everything), self.places.save, lambda: self._save_geo(everything))
+        if all([self._saving(fn) for fn in fns]) and self.save_err:
+            self.save_err = None
+            self.emit("sys", msg="saving works again")
+            self.save_cfg()
+
+    def _save_geo(self, force):
+        # megabytes of locations that can always be looked up again: every 10 minutes is plenty
+        if not self.geo_cache_path or not self.geo_new or (not force and now() - self.timers["geo_save"] < 600):
+            return
+        with self.lock:
+            self.timers["geo_save"], self.geo_new = now(), 0
+            items = dict(self.geo_cache)
+        save_json(self.geo_cache_path, items)
+
+    def _tidy(self):
+        """Forget the details of peers that left over an hour ago. Without this, months of seeding (and a million peers)
+        would fill the memory. Lifetime counts, profiles and saved locations aren't touched."""
+        with self.lock:
+            live = {c["ip"] for c in self.conns.values()}
+            t = now()
+            for ip in [ip for ip, m in self.ipmeta.items() if ip not in live and t - m.get("left", m["first"]) > 3600]:
+                self.ipmeta.pop(ip, None)
+                self.geo_q.pop(ip, None)
+            if len(self.geo_cache) > GEO_KEEP:
+                self.geo_cache = dict(sorted(self.geo_cache.items(), key=lambda kv: kv[1].get("_t", 0))[-GEO_KEEP * 9 // 10:])
 
     def _apply_maindata(self, md):
         full = md.get("full_update")
@@ -2125,13 +2921,24 @@ class Engine:
             base = dict(prev or {})
             base.update(d)
             base["hash"] = h
-            if prev and (prev.get("progress") or 0) < 1 <= (base.get("progress") or 0):
+            for k in ("size", "total_size"):      # -1: a magnet link that's still looking for its info
+                base[k] = max(0, base.get(k) or 0)
+            if (base.get("progress") or 0) < 1 and base.get("state") in (
+                    "downloading", "stalledDL", "forcedDL", "metaDL", "forcedMetaDL", "queuedDL"):
+                self.fetching.add(h)
+            # A small torrent can start and finish between two looks, so data coming in counts as downloading too. A recheck
+            # of a finished torrent also climbs to 100%, but nothing is downloaded
+            before = (prev.get("progress") or 0) < 1 if prev else self.md_primed and now() - (base.get("completion_on") or 0) < 600
+            came_in = (base.get("downloaded") or 0) > ((prev or {}).get("downloaded") or 0)
+            finished = before and (base.get("progress") or 0) >= 1 and (h in self.fetching or came_in)
+            if prev is None and self.md_primed:
+                self.emit("torrent", msg="torrent added", name=base.get("name"), h=h)
+            if finished:
+                self.fetching.discard(h)
                 self.emit("torrent", msg="download complete", name=base.get("name"), h=h)
                 self.plus.on_complete(h, base.get("name"))
                 for ev in self.ach.finish(base.get("name"), h):
                     self.emit(ev.pop("k"), **ev)
-            if prev is None and self.md_primed:
-                self.emit("torrent", msg="torrent added", name=base.get("name"), h=h)
             new[h] = base
         if full:
             for h in old_all:
@@ -2149,6 +2956,7 @@ class Engine:
         self.md_primed = True
 
     def _drop_torrent(self, h):
+        self.fetching.discard(h)
         tab = self.tabs.pop(h, None)
         if tab:
             for k in list(tab["peers"]):
@@ -2174,14 +2982,14 @@ class Engine:
             return out
 
     def _apply_peers(self, h, r):
-        t = now()
+        t = self.t
         tab = self.tabs.setdefault(h, {"rid": 0, "peers": {}})
         old = tab["peers"]
         before = set(old)
         if r.get("full_update"):
             cur = {}
             for k, d in (r.get("peers") or {}).items():
-                m = dict(old.get(k) or {})
+                m = dict(old.get(k) or _addr(k))
                 m.update(d)
                 cur[k] = m
             removed = {k: old[k] for k in before if k not in cur}
@@ -2191,7 +2999,7 @@ class Engine:
                 if k in cur:
                     cur[k].update(d)
                 else:
-                    cur[k] = dict(d)
+                    cur[k] = dict(_addr(k), **d)
             removed = {}
             for k in r.get("peers_removed") or []:
                 if k in cur:
@@ -2214,7 +3022,7 @@ class Engine:
                 c["prog"].append((t, pg))
 
     def _on_connect(self, h, k, p):
-        t = now()
+        t = self.t
         ip = p.get("ip") or k.rsplit(":", 1)[0].strip("[]")
         self.conns[(h, k)] = {"h": h, "k": k, "ip": ip, "t0": t, "peak_dl": 0, "peak_ul": 0,
                               "hist": collections.deque(maxlen=180), "prog": collections.deque(maxlen=60)}
@@ -2243,7 +3051,7 @@ class Engine:
 
     def _on_disconnect(self, h, k, p):
         c = self.conns.pop((h, k), None)
-        t = now()
+        t = self.t
         dur = t - c["t0"] if c else 0
         self.durations.append(dur)
         self.churn.append((t, -1))
@@ -2251,7 +3059,9 @@ class Engine:
         self.pending = [x for x in self.pending if not (x[1] == h and x[2] == k)]
         ip = p.get("ip") or k.rsplit(":", 1)[0].strip("[]")
         self.plus.on_disconnect(ip, (p.get("downloaded") or 0) + (p.get("uploaded") or 0))
-        g = (self.ipmeta.get(ip) or {}).get("geo") or {}
+        m = self.ipmeta.get(ip) or {}
+        m["left"] = t
+        g = m.get("geo") or {}
         self.emit("disc", ip=ip, port=p.get("port"), h=h, key=k, rx=p.get("downloaded") or 0,
                   tx=p.get("uploaded") or 0, dur=round(dur), city=g.get("city"),
                   cc=(p.get("country_code") or g.get("countryCode") or "").upper())
@@ -2275,7 +3085,7 @@ class Engine:
             for ev in self.ach.on_connection(pv, self.conn_record(pv), self.torrent_name(h), self.home):
                 self.emit(ev.pop("k"), **ev)
             if pv["bad"] and self.autoban:
-                self.ban([(h, k)], auto=True)
+                self.leeches.append((h, k))
             if t - (m.get("ping_t") or 0) > 60:
                 self._queue_ping(pv["ip"], pv["port"], "I" in pv["fl"], h, k)
         self.pending = keep
@@ -2374,33 +3184,62 @@ class Engine:
                     self.stats["geo_ok" if ok else "geo_fail"] += 1
                     if ok:
                         self.geo_cache[ip] = g
+                        self.geo_new += 1
                     m = self.ipmeta.get(ip)
                     if m is not None:
                         m["geo"] = g
             if not self.demo:
                 time.sleep(4.2)  # stay under ip-api's 15 batches per minute
 
+    def own_changed(self):
+        """The network changed: forget the public IP until it has been checked again."""
+        self.own_t, self.own_bad, self.own_fail, self.own_gen = 0, 0, 0, self.own_gen + 1
+        self.own_next = now() + 1
+
+    def own_fresh(self):
+        """The public IP, but only if it's recent. An old answer is worse than none: from before the VPN connected, it would
+        say you're exposed when you aren't, or the other way around."""
+        return self.own if self.own and now() - self.own_t < (90 if self.ks.armed else 700) else None
+
+    def own_kind(self):
+        """vpn or home: whose address the last known public IP is."""
+        o = self.own
+        if not o:
+            return None
+        a = next((a for a in self.ks.adapters if o.get("_via") and o["_via"] in a.get("ips", ())), None)
+        return "vpn" if o.get("proxy") or o.get("hosting") or (a and self.ks.is_vpn(a)) else "home"
+
     def _refresh_own(self):
+        gen, o = self.own_gen, None
         try:
             o = self.src.own() if self.demo else (self.geo_api.own() if self.geo_enabled else None)
         except Exception:
-            o = None
-        if not o or o.get("status") == "fail":
-            return
+            pass
         with self.lock:
+            self.own_busy = False
+            if gen != self.own_gen:      # the network changed while asking: this answer may be about the old one
+                self.own_next = now()
+                return
+            if not o or o.get("status") == "fail":
+                self.own_fail += 1
+                self.own_next = min(self.own_next, now() + min(60, 10 * self.own_fail))
+                return
             prev = self.own
-            self.own = o
-            prot = bool(o.get("proxy") or o.get("hosting"))
-            if prot and not self.shield_since:
-                self.shield_since = now()
-            if not prot:
-                self.shield_since = None
+            if o.get("_plain") and prev and prev.get("query") == o.get("query"):
+                o = dict(prev, _via=o.get("_via"))      # same address as before: we still know whose it is
+            self.own, self.own_t, self.own_fail = o, now(), 0
+            prot = self.own_kind() == "vpn"
+            self.own_bad = 0 if prot else self.own_bad + 1
+            if self.own_bad == 1:      # right after connecting, the first answer can still be the old address
+                self.own_next = min(self.own_next, now() + 4)
             if not prev or prev.get("query") != o.get("query"):
+                out = not prot and any(a["up"] and self.ks.is_vpn(a) for a in self.ks.adapters)
                 self.ip_hist.appendleft({"t": now(), "ip": mask_ip(o.get("query")), "isp": o.get("isp"),
-                                         "cc": o.get("countryCode"), "city": o.get("city"), "prot": prot})
+                                         "cc": o.get("countryCode"), "city": o.get("city"), "prot": prot, "out": out})
                 self.emit("sys", msg="public IP %s · %s · %s" % (
-                    mask_ip(o.get("query")), o.get("isp") or "?",
-                    "VPN/proxy detected: shield up" if prot else "residential ISP: your real IP is visible to peers"))
+                    mask_ip(o.get("query")), o.get("isp") or "unknown network",
+                    "VPN address" if prot else "this app goes around the VPN: see Security for your torrents" if out else
+                    "home network: without a VPN, peers see this address"))
             if self.home is None and o.get("lat") is not None:
                 self.home = {"lat": o["lat"], "lon": o["lon"], "city": o.get("city"), "auto": True,
                              "name": ("%s %s" % (o.get("city") or "", o.get("region") or "")).strip()}
@@ -2511,8 +3350,8 @@ class Engine:
         n = len(peers)
         enc_full = sum(1 for p in peers if p["enc"] == 2)
         enc_hs = sum(1 for p in peers if p["enc"] == 1)
-        o = self.own or {}
-        prot = bool(o.get("proxy") or o.get("hosting"))
+        o, sh = self.own or {}, self.ks.shield
+        prot = sh["state"] == "vpn" and self.ks.vpn_ok is not False
         pr = self.prefs or {}
         flagged = sum(1 for p in peers if p["bad"])
         aud = self.audit(peers, prot, flagged, n - enc_full - enc_hs)
@@ -2526,7 +3365,10 @@ class Engine:
             "mobile": sum(1 for p in peers if p["mob"]), "flagged": flagged,
             "countries": len({p["cc"] for p in peers if p["cc"]}), "networks": len({p["asn"] for p in peers if p["asn"]}),
             "biggest": nets.most_common(1)[0][0] if nets else None,
-            "score": score, "grade": grade, "protected": prot, "since": self.shield_since, "known": bool(self.own),
+            "score": score, "grade": grade, "protected": prot, "since": self.shield_since,
+            "known": sh["state"] != "unknown" or self.ks.vpn_ok is False, "shield": sh,
+            "own_kind": self.own_kind(), "own_fresh": bool(self.own_fresh()), "own_t": self.own_t or None,
+            "bind_to": None if self.ks.bound() else next((a["name"] for a in self.ks.adapters if a["up"] and self.ks.is_vpn(a)), None),
             "own_ip": mask_ip(o.get("query")), "own_isp": o.get("isp"), "own_org": o.get("org"),
             "iface": pr.get("current_interface_name") or pr.get("current_network_interface") or "",
             "enc_pref": pr.get("encryption"), "anon": pr.get("anonymous_mode"), "upnp": pr.get("upnp"),
@@ -2535,23 +3377,28 @@ class Engine:
 
     def audit(self, peers, prot, flagged, plain):
         pr = self.prefs or {}
-        o = self.own or {}
+        sh = self.ks.shield
         out = []
 
         def add(cid, title, status, detail, fix=None, w=10, where=None):
             out.append({"id": cid, "title": title, "status": status, "detail": detail, "fix": fix, "w": w, "where": where})
 
         n = len(peers)
-        if not self.own:
-            add("vpn", "VPN / public IP", "info", "Not checked yet." + ("" if self.geo_enabled else
-                " Geo lookups are off (--no-geo), so Seed the World can't see your public IP."), None, 0)
+        note = (" This app's own traffic goes around the VPN (split tunneling in your VPN app?), so the public IP on this page is "
+                "the app's, not the one your peers see.") if sh["outside"] else ""
+        say = sentence(sh["why"]) + "."
+        if self.ks.vpn_ok is False and sh["state"] not in ("leak", "home"):
+            add("vpn", "VPN", "fail", self.ks.why + ".", "Connect your VPN before you torrent, then arm the kill switch.", 25)
         elif prot:
-            add("vpn", "VPN / public IP", "pass", "Your public IP %s belongs to %s, a VPN / hosting network. Peers see "
-                "that address, not your home connection." % (mask_ip(o.get("query")), o.get("isp") or "?"), w=25)
-        else:
-            add("vpn", "VPN / public IP", "fail", "Your public IP %s belongs to %s, a home ISP. Every peer you connect to "
-                "can see it." % (mask_ip(o.get("query")), o.get("isp") or "?"),
+            add("vpn", "VPN", "pass", say + " Peers see the VPN's address, not your home connection." + note, w=25)
+        elif sh["state"] == "leak":
+            add("vpn", "VPN", "fail", say + " Those peers can see your home address, even though the VPN is on." + note,
+                "Lock qBittorrent to the VPN. Then check split tunneling in your VPN app: qBittorrent must not be excluded.", 25)
+        elif sh["state"] == "home":
+            add("vpn", "VPN", "fail", say + " Every peer you connect to can see it.",
                 "Connect your VPN before you torrent, then arm the kill switch.", 25)
+        else:
+            add("vpn", "VPN", "info", say + note, None, 0)
         iname = pr.get("current_interface_name") or ""
         iid = pr.get("current_network_interface") or ""
         if "current_network_interface" not in pr:
@@ -2562,7 +3409,7 @@ class Engine:
                 if (iname and iname.lower() in (a["name"].lower(), a["desc"].lower())) or \
                         (iid and iid.lower().strip("{}") in (a["guid"].lower().strip("{}"), a["name"].lower())):
                     ad = a
-            vpnish = (ad and is_vpn_adapter(ad)) or any(w in (iname + " " + iid).lower() for w in VPN_WORDS)
+            vpnish = (ad and self.ks.is_vpn(ad)) or any(w in (iname + " " + iid).lower() for w in VPN_WORDS)
             label = iname or (ad and ad["name"]) or iid
             if vpnish:
                 add("bind", "qBittorrent bound to the VPN", "pass", "qBittorrent only uses '%s'. If the VPN drops, its "
@@ -2585,7 +3432,7 @@ class Engine:
         elif ks.armed:
             add("ks", "Seed the World kill switch", "pass", "Armed. Checking %s every 2 s%s." % (
                 "'%s'" % ks.adapter["name"] if ks.adapter else "for a VPN adapter",
-                " and your public IP every 20 s" if ks.check_ip and self.geo_enabled else ""), w=10)
+                " and where qBittorrent's connections go" if ks.check_ip else ""), w=10)
         else:
             add("ks", "Seed the World kill switch", "warn", "Off. If the VPN drops, nothing stops your torrents.",
                 "Arm it in the KILL SWITCH panel.", 10, "here")
@@ -2692,15 +3539,15 @@ class Engine:
                 "fail": cnt["fail"], "info": cnt["info"]}
 
     def ban(self, keys, auto=False, reason=None, until=0, src=None):
-        """keys: [(hash, peer key)]. Bans those peers in qBittorrent (it drops them and refuses them later)."""
+        """keys: [(hash, peer key)]. Bans those peers in qBittorrent (it drops them and refuses them later). Don't call it
+        with the lock held: a slow qBittorrent would freeze the dashboard."""
         t = now()
         recs = []
-        for h, k in keys:
-            p = (self.tabs.get(h) or {}).get("peers", {}).get(k)
-            if p is None:
-                continue
-            pv = self._peer_view(h, k, p, t)
-            recs.append((k, pv))
+        with self.lock:
+            for h, k in keys:
+                p = (self.tabs.get(h) or {}).get("peers", {}).get(k)
+                if p is not None:
+                    recs.append((k, self._peer_view(h, k, p, t)))
         if not recs:
             return 0
         try:
@@ -2708,15 +3555,15 @@ class Engine:
         except QbError as e:
             self.emit("err", msg="ban failed: %s" % e)
             return 0
-        for k, pv in recs:
-            why = reason or pv["bad"] or "banned by you"
-            self.plus.on_banned(pv, why, auto, until, src)
-            reason_s = why
-            self.bans.appendleft({"t": t, "ip": pv["ip"], "port": pv["port"], "cl": pv["cl"], "cc": pv["cc"],
-                                  "city": pv["city"], "isp": pv["isp"], "reason": reason_s, "auto": auto,
-                                  "torrent": self.torrent_name(pv["h"])})
-            self.emit("ban", ip=pv["ip"], cl=pv["cl"], cc=pv["cc"], city=pv["city"],
-                      reason=("auto-ban: " if auto and not reason else "") + reason_s)
+        with self.lock:
+            for k, pv in recs:
+                why = reason or pv["bad"] or "banned by you"
+                self.plus.on_banned(pv, why, auto, until, src)
+                self.bans.appendleft({"t": t, "ip": pv["ip"], "port": pv["port"], "cl": pv["cl"], "cc": pv["cc"],
+                                      "city": pv["city"], "isp": pv["isp"], "reason": why, "auto": auto,
+                                      "torrent": self.torrent_name(pv["h"])})
+                self.emit("ban", ip=pv["ip"], cl=pv["cl"], cc=pv["cc"], city=pv["city"],
+                          reason=("auto-ban: " if auto and not reason else "") + why)
         return len(recs)
 
     def security(self):
@@ -2749,8 +3596,8 @@ class Engine:
             tl = [{"t": x["t"], "k": "ks", "level": x.get("level"), "msg": x["msg"]} for x in list(self.ks.log)]
             tl += [{"t": b["t"], "k": "ban", "level": "alert", "msg": "banned %s (%s) · %s%s" % (
                 b["ip"], b.get("cl") or "?", b.get("reason") or "", " · auto" if b.get("auto") else "")} for b in list(self.bans)[:40]]
-            tl += [{"t": x["t"], "k": "ip", "level": "ok" if x["prot"] else "alert", "msg": "public IP is now %s · %s%s" % (
-                x["ip"], x.get("isp") or "?", " (VPN / hosting)" if x["prot"] else " (home ISP: exposed)")} for x in self.ip_hist]
+            tl += [{"t": x["t"], "k": "ip", "level": "ok" if x["prot"] else "info" if x.get("out") else "alert", "msg": "public IP is now %s · %s%s" % (
+                x["ip"], x.get("isp") or "?", " (VPN)" if x["prot"] else " (this app only, around the VPN)" if x.get("out") else " (home network)")} for x in self.ip_hist]
             tl.sort(key=lambda x: -x["t"])
             return {"sec": sec, "ks": self.ks.status(), "autoban": self.autoban, "bans": list(self.bans)[:60],
                     "watchers": watchers[:40], "ip_hist": list(self.ip_hist), "timeline": tl[:60], "idle_s": idle_s,
@@ -2758,23 +3605,52 @@ class Engine:
                     "exposure": cc_exp, "demo": self.demo, "demo_vpn": getattr(self.src, "vpn_up", None),
                     "geo": self.geo_enabled}
 
+    def bind_vpn(self):
+        """Lock qBittorrent to the VPN adapter: then it can't reach a peer any other way."""
+        try:
+            with self.lock:
+                self.ks.adapters = self.src.adapters() if self.demo else list_adapters()
+                ups = {a["name"]: a for a in self.ks.adapters if a["up"] and self.ks.is_vpn(a)}
+                want = self.ks.adapter["name"] if self.ks.adapter else None
+            if not ups:
+                return {"error": "No VPN adapter is up. Connect your VPN first."}
+            ifs = self.src.call("app/networkInterfaceList") or []
+            hit = sorted((i for i in ifs if i.get("name") in ups), key=lambda i: i["name"] != want)
+            if not hit:
+                return {"error": "qBittorrent doesn't list your VPN adapter. Restart qBittorrent while the VPN is on, then try again."}
+            self.src.set_prefs({"current_network_interface": hit[0]["value"], "current_interface_address": ""})
+            with self.lock:
+                self.prefs = dict(self.prefs or {}, current_network_interface=hit[0]["value"], current_interface_name=hit[0]["name"])
+                self.ks.check()
+                self.ks._note("ok", "qBittorrent is now locked to %s" % hit[0]["name"])
+            return {"ok": True, "name": hit[0]["name"]}
+        except QbError as x:
+            return {"error": "qBittorrent didn't accept it: %s" % x}
+
+    def flagged_keys(self):
+        with self.lock:
+            return [(p["h"], p["k"]) for p in self.peer_views("all") if p["bad"]]
+
     def security_action(self, d):
         a = d.get("action")
+        if a == "bind_vpn":
+            return self.bind_vpn()
+        if a == "ban":
+            keys = [(str(x[0]), str(x[1])) for x in (d.get("peers") or [])[:500] if isinstance(x, list) and len(x) == 2]
+            if d.get("flagged"):
+                keys = self.flagged_keys()
+            return {"banned": self.ban(keys)}
+        if a == "autoban":
+            self.autoban = bool(d.get("on"))
+            self.emit("sys", msg="auto-ban of leech clients " + ("ON" if self.autoban else "off"))
+            self.save_cfg()
+            if self.autoban:
+                self.ban(self.flagged_keys(), auto=True)
+            return {"ok": True}
         with self.lock:
             if a == "ks":
                 self.ks.set(d)
                 self.ks.check()
-            elif a == "autoban":
-                self.autoban = bool(d.get("on"))
-                self.emit("sys", msg="auto-ban of leech clients " + ("ON" if self.autoban else "off"))
-                self.save_cfg()
-                if self.autoban:
-                    self.ban([(p["h"], p["k"]) for p in self.peer_views("all") if p["bad"]], auto=True)
-            elif a == "ban":
-                keys = [(str(x[0]), str(x[1])) for x in (d.get("peers") or [])[:500] if isinstance(x, list) and len(x) == 2]
-                if d.get("flagged"):
-                    keys = [(p["h"], p["k"]) for p in self.peer_views("all") if p["bad"]]
-                return {"banned": self.ban(keys)}
             elif a == "simulate" and self.demo:
                 self.src.vpn_up = bool(d.get("vpn_up"))
                 self.emit("sys", msg="demo: VPN " + ("reconnected" if self.src.vpn_up else "dropped (simulated)"))
@@ -2825,6 +3701,7 @@ class Engine:
                 "geo_pending": len(self.geo_q), "globe": self.globe_view(), "pod": self.places.today_brief(),
                 "ks": {"armed": self.ks.armed, "tripped": self.ks.tripped, "vpn_ok": self.ks.vpn_ok,
                        "adapter": (self.ks.adapter or {}).get("name")},
+                "upd": self.upd.view(),
             }
 
     def nerds(self):
@@ -2855,8 +3732,7 @@ class Engine:
             for x in self.trackers or []:
                 u = x.get("url") or ""
                 if "://" in u:
-                    pu = urllib.parse.urlsplit(u)
-                    u = "%s://%s%s/…" % (pu.scheme, pu.hostname or "?", ":%d" % pu.port if pu.port else "")
+                    u = (url_host(u) or u.split("://")[0] + "://?") + "/…"
                 tr.append({"url": u, "status": x.get("status"), "peers": x.get("num_peers"), "seeds": x.get("num_seeds"),
                            "leeches": x.get("num_leeches"), "msg": x.get("msg")})
             props = {k: v for k, v in (self.props or {}).items() if k in (
@@ -2946,10 +3822,11 @@ def seal(s):
 
 
 def unseal(s):
-    if s and s.startswith("dpapi:"):
-        b = _dpapi(base64.b64decode(s[6:]), False)
+    try:
+        b = _dpapi(base64.b64decode(s[6:]), False) if str(s).startswith("dpapi:") else None
         return b.decode("utf-8") if b else ""
-    return ""
+    except ValueError:
+        return ""
 
 
 CLIENT_FAMS = [("qbittorrent", "qb"), ("µtorrent", "ut"), ("μtorrent", "ut"), ("utorrent", "ut"), ("bittorrent", "ut"),
@@ -2997,6 +3874,7 @@ DEFAULT_RULES = [
     {"id": "r4", "name": "Idle datacenter watchers", "on": False, "all": [{"f": "watcher"}, {"f": "dc"}], "act": "ban",
      "dur": 7 * DAY},
 ]
+TRK_BAD = (4, 5, 6)      # not working, tracker error, unreachable (qBittorrent 5.1 reports all three as 4)
 PLUS_DEFAULTS = {
     "rules": DEFAULT_RULES, "bl": {"subs": [], "auto_ban": False}, "crawl": {"asns": [], "learn": True},
     "boot_guard": False,
@@ -3013,15 +3891,15 @@ PLUS_DEFAULTS = {
 }
 SECRET_KEYS = ("ntfy", "discord", "tg_token")
 CHALLENGES = [  # id, text ({n}), metric, goal, mode
-    ("ul", "Upload {n} this week", "ul", 20 * GiB, "max"),
-    ("cc", "Peers from {n} countries this week", "cc", 30, "max"),
-    ("bans", "Ban {n} threats this week", "bans", 3, "max"),
-    ("peak", "{n} peers connected at once", "peak", 120, "max"),
+    ("ul", "Upload {n} this week", "ul", 50 * GiB, "max"),
+    ("cc", "Peers from {n} countries this week", "cc", 100, "max"),
+    ("bans", "Ban {n} threats this week", "bans", 25, "max"),
+    ("peak", "{n} peers connected at once", "peak", 250, "max"),
     ("ping", "Ping a peer in under {n} ms", "ping", 20, "min"),
     ("enc", "{n} encrypted peers this week", "enc", 60, "max"),
-    ("done", "Finish {n} downloads this week", "done", 2, "max"),
-    ("night", "{n} peers at 2–5 a.m. their time this week", "night", 10, "max"),
-    ("leak", "Pass the leak test {n} times this week", "leak", 3, "max"),
+    ("done", "Finish {n} downloads this week", "done", 5, "max"),
+    ("night", "{n} peers at 2–5 a.m. their time this week", "night", 1000, "max"),
+    ("leak", "Pass the leak test {n} times this week", "leak", 5, "max"),
 ]
 CHAL_POINTS = 50
 
@@ -3031,12 +3909,14 @@ def _merge(base, over):
     for k, v in (over or {}).items():
         if isinstance(v, dict) and isinstance(out.get(k), dict):
             out[k] = _merge(out[k], v)
-        else:
+        elif not isinstance(out.get(k), (dict, list)) or type(v) is type(out[k]):
             out[k] = v
     return out
 
 
 def _ip_int(ip):
+    if "." in ip and ":" not in ip:      # .dat lists write 001.009.096.105
+        ip = re.sub(r"\b0+(?=\d)", "", ip)
     try:
         a = ipaddress.ip_address(ip)
         return a.version, int(a)
@@ -3044,11 +3924,12 @@ def _ip_int(ip):
         return None, None
 
 
-V4R = re.compile(r"(\d{1,3}(?:\.\d{1,3}){3})\s*-\s*(\d{1,3}(?:\.\d{1,3}){3})")
+V4R = re.compile(r"(\d{1,3}(?:\.\d{1,3}){3})\s*-\s*(\d{1,3}(?:\.\d{1,3}){3})(?:\s*,\s*(\d+)\s*(?:,|$))?")
 
 
 def parse_blocklist(text, cap=3000000):
-    """P2P ('name:1.2.3.4-1.2.3.9'), DAT ('1.2.3.4 - 1.2.3.9 , 000 , name'), CIDR and single addresses."""
+    """P2P ('name:1.2.3.4-1.2.3.9'), DAT ('001.002.003.004 - 001.002.003.009 , 000 , name'; a level from 128 up means
+    allowed), CIDR and single addresses."""
     rng = {4: [], 6: []}
     for line in text.splitlines():
         line = line.strip()
@@ -3057,6 +3938,8 @@ def parse_blocklist(text, cap=3000000):
         m = V4R.search(line)
         try:
             if m:
+                if m.group(3) and int(m.group(3)) > 127:
+                    continue
                 va, ia = _ip_int(m.group(1))
                 vb, ib = _ip_int(m.group(2))
                 if va == 4 and vb == 4 and ia <= ib:
@@ -3077,17 +3960,60 @@ def parse_blocklist(text, cap=3000000):
     return rng
 
 
+def flat_feeds(d, pre=""):
+    """qBittorrent's RSS feeds as {name: address}. Feeds can sit in folders, and folders in folders."""
+    out = {}
+    for k, v in (d or {}).items():
+        if isinstance(v, str):
+            out[pre + k] = v
+        elif isinstance(v, dict) and isinstance(v.get("url"), str):
+            out[pre + k] = v["url"]
+        elif isinstance(v, dict):
+            out.update(flat_feeds(v, pre + k + " / "))
+    return out
+
+
+def clean_section(sec, c):
+    """One automation's settings with every value of the right kind: half-typed numbers and lists from the page, or from a
+    file an older version saved, must not stop the others."""
+    c, base = dict(c) if isinstance(c, dict) else {}, PLUS_DEFAULTS[sec]
+    for k, d in base.items():
+        v = c.get(k, d)
+        if isinstance(d, bool):
+            c[k] = bool(v)
+        elif isinstance(d, (int, float)):
+            c[k] = number(v, d)
+        elif isinstance(d, str):
+            c[k] = v if isinstance(v, str) else d
+        elif isinstance(d, list):
+            c[k] = v if isinstance(v, list) else json.loads(json.dumps(d))
+    text = lambda x: x if isinstance(x, str) else ""
+    if sec == "game":
+        c["procs"] = [p.strip() for p in c["procs"] if isinstance(p, str) and p.strip()][:60]
+    if sec == "move":
+        c["rules"] = [{"ext": text(r.get("ext")), "path": text(r.get("path"))} for r in c["rules"] if isinstance(r, dict)][:40]
+    if sec == "sched":
+        c["windows"] = [{"days": [d for d in (w.get("days") if isinstance(w.get("days"), list) else []) if d in range(7)],
+                         "from": text(w.get("from")), "to": text(w.get("to"))} for w in c["windows"] if isinstance(w, dict)][:20]
+    return c
+
+
+SECTIONS = ("seed", "pt", "sched", "game", "disk", "move", "watch")
+
+
 class Plus:
     def __init__(self, eng):
         self.e = eng
         self.demo = eng.demo
         self.cfg = _merge(PLUS_DEFAULTS, eng.cfg.get("plus"))
+        for sec in SECTIONS:
+            self.cfg[sec] = clean_section(sec, self.cfg[sec])
         self.secret = {k: unseal(self.cfg["alerts"].get(k + "_s", "")) for k in SECRET_KEYS}
         self.path = None if self.demo else os.path.join(data_dir(), "plus.json")
-        d = load_json(self.path, {}) if self.path else {}
-        self.banlist = d.get("banlist", {})
-        self.history = d.get("history", {})
-        self.week = d.get("week", {})
+        d = load_json(self.path, {}, keep=True) if self.path else {}
+        self.banlist = d.get("banlist") or {}
+        self.history = d.get("history") or {}
+        self.week = d.get("week") or {}
         self.profiles = {} if self.demo else load_json(os.path.join(data_dir(), "peer-profiles.json"), {})
         self.lock = threading.RLock()
         self.sc = {}
@@ -3101,16 +4027,18 @@ class Plus:
         self.trk = {}
         self.leak = None
         self.game_running = []
-        self.alt_by_us = None
-        self.disk_stopped = []
+        self.rss_seen = ({}, {})      # rules, feeds
+        # what we changed in qBittorrent and still have to undo, also if the app was closed in between
+        self.alt_by_us = True if d.get("alt_by_us") is True else None      # "kept": it was already on, so leave it on
+        self.disk_stopped = [h for h in d.get("disk_stopped") or [] if isinstance(h, str)]
         self.hr_t = {}
         self.completed = []
-        self.today_ips = set()
+        self.today_ips = None
         self.today_cc = set()
         self.last_ul = self.last_dl = None
         self.alert_q = collections.deque(maxlen=50)
         self.alert_log = collections.deque(maxlen=30)
-        self.dirty = False
+        self.dirty = self.new_qb = False
         if self.cfg.get("boot_guard") and not eng.ks.armed:
             eng.ks.armed, eng.ks.armed_since = True, now()
             self.note("boot guard: kill switch armed at startup")
@@ -3132,12 +4060,17 @@ class Plus:
         self.e.cfg["plus"] = c
         self.e.save_cfg()
 
-    def save(self, light=False):
-        """light=True: only plus.json (ban list etc.), used right after a ban changes."""
+    def save(self, light=False, everything=False):
+        """light=True: only plus.json (ban list etc.), used right after a ban changes. The peer profiles are megabytes, so
+        they're written every 10 minutes and when quitting (everything=True)."""
         if self.demo or not self.path:
             return
+        light = light or not (everything or now() - self.timers["profiles"] >= 600)
         with self.lock:
-            obj = {"banlist": self.banlist, "history": self.history, "week": self.week}
+            if not light:
+                self.timers["profiles"] = now()
+            obj = {"banlist": self.banlist, "history": self.history, "week": self.week, "alt_by_us": self.alt_by_us is True,
+                   "disk_stopped": self.disk_stopped}
             prof = None if light else dict(sorted(self.profiles.items(), key=lambda kv: kv[1][1])[-50000:])
         save_json(self.path, obj)
         if prof is not None:
@@ -3183,6 +4116,8 @@ class Plus:
                     fn()
                 except QbError as x:
                     self.note("automation: %s" % x, "err")
+                except Exception:      # one that fails doesn't take the others, or saving, with it
+                    traceback.print_exc()
         if t - self.timers["watch"] >= 10:
             self.timers["watch"] = t
             self._watch_folder()
@@ -3190,14 +4125,14 @@ class Plus:
             self._auto_move(self.completed.pop(0))
         if t - self.timers["bl"] >= 3600:
             self.timers["bl"] = t
-            if any(not s.get("t") or t - s["t"] > DAY for s in self.cfg["bl"]["subs"] if s.get("on")):
+            if any(not 0 <= t - (s.get("t") or 0) <= DAY for s in self.cfg["bl"]["subs"] if s.get("on")):
                 threading.Thread(target=self._bl_load, daemon=True).start()
         if self.ban_dirty:
             self.ban_dirty = False
-            self.save(light=True)
+            self.e._saving(lambda: self.save(light=True))
         if t - self.timers["save"] >= 60:
             self.timers["save"] = t
-            self.save()
+            self.e._saving(self.save)
 
     # ---------------------------------------------------------------- Peer Guard
     def _liars(self):
@@ -3323,9 +4258,8 @@ class Plus:
                 continue
             hit = [p for p in self.matches(rule, peers) if p["ip"] not in done][:50]
             if hit and rule.get("act", "ban") == "ban":
-                with self.e.lock:
-                    n = self.e.ban([(p["h"], p["k"]) for p in hit], auto=True, reason="rule: " + rule.get("name", "?"),
-                                   until=(now() + rule["dur"]) if rule.get("dur") else 0, src="rule")
+                n = self.e.ban([(p["h"], p["k"]) for p in hit], auto=True, reason="rule: " + rule.get("name", "?"),
+                               until=(now() + rule["dur"]) if rule.get("dur") else 0, src="rule")
                 done.update(p["ip"] for p in hit)
                 rule["hits"] = rule.get("hits", 0) + n
                 if n:
@@ -3335,8 +4269,7 @@ class Plus:
         if self.cfg["bl"].get("auto_ban"):
             hit = [p for p in peers if p["ip"] not in self.banlist and p["ip"] not in done and self.bl_match(p["ip"])][:50]
             if hit:
-                with self.e.lock:
-                    self.e.ban([(p["h"], p["k"]) for p in hit], auto=True, reason="blocklist", src="blocklist")
+                self.e.ban([(p["h"], p["k"]) for p in hit], auto=True, reason="blocklist", src="blocklist")
                 self.note("blocklist auto-ban: %d peer(s)" % len(hit))
         with self.lock:
             self.e.ach._bump("rules_on", sum(1 for r in self.cfg["rules"] if r.get("on")))
@@ -3455,16 +4388,24 @@ class Plus:
     def leak_test(self):
         e = self.e
         steps = []
-        o = e.own or {}
-        prot = bool(o.get("proxy") or o.get("hosting"))
-        if o:
-            steps.append(("Public IP", "pass" if prot else "fail",
-                          ("%s belongs to %s, a VPN / hosting network." if prot else
-                           "%s belongs to %s, a home ISP: your real IP is what the internet sees.") % (
-                              mask_ip(o.get("query")), o.get("isp") or "?")))
+        with e.lock:
+            e.ks.check()
+            sh, o, kind = e.ks.shield, e.own_fresh() or {}, e.own_kind()
+        prot = kind == "vpn"
+        st = {"vpn": "pass", "leak": "fail", "home": "fail"}.get(sh["state"], "info")
+        steps.append(("Where torrents go", st, sentence(sh["why"]) + (
+            ". Peers see your home address even though the VPN is on. Lock qBittorrent to the VPN below." if sh["state"] == "leak" else ".")))
+        if not o:
+            steps.append(("Public IP", "info", "Not checked: geo lookups are off (--no-geo)." if not e.geo_enabled else
+                          "No service answers right now, so it's unknown. Seed the World keeps trying."))
+        elif prot:
+            steps.append(("Public IP", "pass", "%s (%s) is your VPN's address." % (mask_ip(o.get("query")), o.get("isp") or "unknown network")))
+        elif sh["outside"]:
+            steps.append(("Public IP", "info", "%s (%s) is what this app's own traffic shows, because it goes around the VPN. Your "
+                          "torrents are checked separately, above." % (mask_ip(o.get("query")), o.get("isp") or "unknown network")))
         else:
-            steps.append(("Public IP", "info", "Not checked: geo lookups are off (--no-geo)." if not e.geo_enabled
-                          else "Not checked yet. Try again in a few seconds."))
+            steps.append(("Public IP", "fail", "%s belongs to %s, not to a VPN: your real address is what the internet sees." % (
+                mask_ip(o.get("query")), o.get("isp") or "an unknown network")))
         pr = e.prefs or {}
         name = pr.get("current_interface_name") or ""
         guid = pr.get("current_network_interface") or ""
@@ -3473,8 +4414,8 @@ class Plus:
             next((a for a in ads if name and a.get("name") == name), None)
         if not guid and not name:
             steps.append(("qBittorrent bound to the VPN", "warn", "qBittorrent uses any network. If the VPN drops, "
-                          "it falls back to your real connection. Bind it: Options → Advanced → Network interface."))
-        elif bound and is_vpn_adapter(bound):
+                          "it falls back to your real connection. Use LOCK QBITTORRENT TO THE VPN in Security."))
+        elif bound and e.ks.is_vpn(bound):
             steps.append(("qBittorrent bound to the VPN", "pass", "Bound to %s, so it can't send traffic outside the "
                           "tunnel." % bound["name"]))
         else:
@@ -3486,23 +4427,26 @@ class Plus:
             steps.append(("IP the swarm sees", "info", "Needs qBittorrent 5.0 or newer, which reports the address "
                           "trackers and peers see."))
         elif ext4:
-            if o and ext4 == o.get("query"):
+            old = sh["state"] == "vpn" and sh["basis"] in ("bound", "links")
+            if o and ext4 == o.get("query") and (prot or not old):
                 steps.append(("IP the swarm sees", "pass" if prot else "fail", "Peers see %s, the same address as "
                               "above%s." % (mask_ip(ext4), "" if prot else ": that's your home IP")))
             else:
                 g = e.geo_cache.get(ext4) or (e.src.geo_lookup([ext4]).get(ext4) if e.demo else None)
                 if g is None and e.geo_api and e.geo_enabled:
                     try:
-                        g = e.geo_api.lookup([ext4]).get(ext4)
+                        g = e.geo_api.lookup([ext4], patient=False).get(ext4)
                     except Exception:
                         g = None
                 vpnish = bool(g and (g.get("proxy") or g.get("hosting")))
-                steps.append(("IP the swarm sees", "pass" if vpnish else "fail" if g else "warn",
-                              "Peers see %s (%s)%s." % (mask_ip(ext4), (g or {}).get("isp") or "unknown network",
-                                                       ", a VPN exit" if vpnish else
-                                                       ": NOT a VPN. Torrent traffic is leaking around the tunnel"
-                                                       if g else (", which differs from this PC's public IP" if o else
-                                                                  ": Seed the World can't tell whose network that is"))))
+                steps.append(("IP the swarm sees", "pass" if vpnish else "warn" if old or not g else "fail",
+                              "%s %s (%s)%s." % ("qBittorrent last reported" if old and not vpnish else "Peers see", mask_ip(ext4),
+                                                 (g or {}).get("isp") or "unknown network",
+                                                 ", a VPN exit" if vpnish else
+                                                 ". Its connections go through the VPN now, so this can be from before the VPN "
+                                                 "connected. Restart qBittorrent, then test again" if old else
+                                                 ": NOT a VPN. Torrent traffic is leaking around the tunnel"
+                                                 if g else ": Seed the World can't tell whose network that is")))
         if ext6:
             steps.append(("IPv6", "warn", "Peers can also reach you over IPv6 at %s. Make sure your VPN tunnels IPv6 "
                           "or turn IPv6 off for qBittorrent." % mask_ip(ext6)))
@@ -3510,10 +4454,11 @@ class Plus:
             steps.append(("IPv6", "pass", "No IPv6 address is exposed to the swarm."))
         steps.append(("Kill switch", "pass" if e.ks.armed else "warn", "Armed: torrents stop within ~2 s if the VPN "
                       "drops." if e.ks.armed else "Off: nothing stops your torrents if the VPN drops."))
-        ok = all(s[1] in ("pass", "info") for s in steps)
+        ok = sh["state"] == "vpn" and all(s[1] in ("pass", "info") for s in steps)
         self.leak = {"t": now(), "ok": ok, "steps": [{"name": a, "status": b, "detail": c} for a, b, c in steps]}
         if ok:
-            self.e.ach._bump("leak_pass", self.e.ach.vals.get("leak_pass", 0) + 1)
+            with self.e.ach.lock:
+                self.e.ach._add("leak_days", self._day())
             self._wk("leak", 1, "add")
         elif any(s[1] == "fail" for s in steps):
             self.alert("leak", "Leak test FAILED: " + "; ".join("%s: %s" % (a, c) for a, b, c in steps if b == "fail"))
@@ -3547,6 +4492,8 @@ class Plus:
     def _trk_tick(self):
         e = self.e
         with e.lock:
+            for h in [h for h in self.trk if h not in e.torrents]:
+                self.trk.pop(h)
             hs = sorted(e.torrents, key=lambda h: (self.trk.get(h) or {}).get("t", 0))
         if not hs:
             return
@@ -3570,8 +4517,10 @@ class Plus:
                 u = x.get("url") or ""
                 if "://" not in u:
                     continue
+                host = url_host(u)
+                if not host:
+                    continue
                 pu = urllib.parse.urlsplit(u)
-                host = "%s://%s%s" % (pu.scheme, pu.hostname or "?", ":%d" % pu.port if pu.port else "")
                 q = urllib.parse.parse_qs(pu.query)
                 passkey = any(k.lower() in ("passkey", "pk", "authkey", "torrent_pass", "key", "uid") for k in q) or \
                     bool(re.search(r"/[0-9a-fA-F]{24,}/", pu.path))
@@ -3581,7 +4530,7 @@ class Plus:
                 r["torrents"] += 1
                 if x.get("status") == 2:
                     r["working"] += 1
-                elif x.get("status") == 4:
+                elif x.get("status") in TRK_BAD:
                     r["failing"] += 1
                     r["msg"] = x.get("msg") or r["msg"]
                 if t.get("private"):
@@ -3603,12 +4552,11 @@ class Plus:
                                               r["scheme"].upper()
             out.append(r)
         out.sort(key=lambda r: ({"fail": 0, "warn": 1, "info": 2, "pass": 3}[r["risk"]], -r["torrents"]))
-        return {"rows": out, "audited": len(self.trk), "torrents": len(e.torrents), "vpn": vpn}
+        return {"rows": out, "audited": sum(1 for h in list(self.trk) if h in e.torrents), "torrents": len(e.torrents), "vpn": vpn}
 
     def vpn_on(self):
-        """True when the public IP belongs to a VPN / hosting network and the kill switch doesn't see a drop."""
-        o = self.e.own or {}
-        return bool(o.get("proxy") or o.get("hosting")) and self.e.ks.vpn_ok is not False
+        """True when peers see the VPN's address and the kill switch doesn't see a drop."""
+        return self.e.ks.shield["state"] == "vpn" and self.e.ks.vpn_ok is not False
 
     def _isp_tick(self, peers):
         cur = {}
@@ -3694,7 +4642,7 @@ class Plus:
                             fmt_bytes(free), fmt_bytes(size * (1 - pg))), "Free up space or move the torrent."))
                     trk = (self.trk.get(h) or {}).get("list") or []
                     real = [x for x in trk if "://" in (x.get("url") or "")]
-                    if real and all(x.get("status") == 4 for x in real):
+                    if real and all(x.get("status") in TRK_BAD for x in real):
                         issues.append(("warn", "Every tracker is failing.", "Peers can still come from DHT and PeX."))
                     if st == "stalledDL" and not issues:
                         issues.append(("warn", "Stalled: connected peers have nothing you need yet.",
@@ -3706,8 +4654,9 @@ class Plus:
                 name = t.get("name") or ""
                 key = re.sub(r"\[.*?\]|\(.*?\)|\b(1080p|2160p|720p|4k|x264|x265|hevc|web-?dl|bluray|amd64|x86_64)\b", " ",
                              name.lower().rsplit(".", 1)[0] if "." in name[-6:] else name.lower())
-                key = re.sub(r"[^a-z0-9]+", " ", key).strip()
-                names[key].append(h)
+                key = re.sub(r"[\W_]+", " ", key).strip()      # \W: letters of every alphabet count
+                if key:
+                    names[key].append(h)
                 pt_goal = None
                 if t.get("private"):
                     pc = self.cfg["pt"]
@@ -3824,14 +4773,18 @@ class Plus:
         return False
 
     def _procs(self):
-        if sys.platform != "win32":
-            return set()
-        try:
-            r = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=10,
-                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            return {ln.split('","')[0].strip('"').lower() for ln in r.stdout.splitlines() if ln.startswith('"')}
-        except (OSError, subprocess.SubprocessError):
-            return set()
+        return {n.lower() for n, _ in running()}
+
+    def _slow(self, on):
+        """Switch qBittorrent's alternative speed limits, but leave them on afterwards if you had turned them on yourself."""
+        if on:
+            self.alt_by_us = "kept" if self.e.src.alt_speed(True) else True
+        else:
+            if self.alt_by_us is True:
+                self.e.src.alt_speed(False)
+            self.alt_by_us = None
+        self.ban_dirty = True      # saves plus.json with this tick
+        return on
 
     def _sched_game(self):
         g = self.cfg["game"]
@@ -3842,18 +4795,15 @@ class Plus:
         want = self._in_window() or bool(self.game_running)
         if not self.cfg["sched"]["on"] and not g["on"]:
             if self.alt_by_us:
-                self.e.src.alt_speed(False)
-                self.alt_by_us = None
+                self._slow(False)
                 self._act("scheduler and game mode off: normal speed limits back")
             return
         if want and not self.alt_by_us:
-            self.e.src.alt_speed(True)
-            self.alt_by_us = True
+            self._slow(True)
             self._act("slow mode ON (%s)" % ("game/app running: " + ", ".join(self.game_running) if self.game_running
                                               else "scheduled window"))
         elif not want and self.alt_by_us:
-            self.e.src.alt_speed(False)
-            self.alt_by_us = None
+            self._slow(False)
             self._act("slow mode off: normal speed limits back")
 
     def _disk_guard(self):
@@ -3869,12 +4819,13 @@ class Plus:
             if hs:
                 self.e.src.stop(hs)
                 self.disk_stopped += [h for h in hs if h not in self.disk_stopped]
+                self.ban_dirty = True
                 self._act("disk guard: only %s free, stopped %d download(s)" % (fmt_bytes(free), len(hs)))
                 self.alert("done", "Disk almost full (%s free): Seed the World stopped %d download(s)." % (fmt_bytes(free), len(hs)))
         elif self.disk_stopped and free > lim * 1.2 and c.get("resume") and not self.e.ks.tripped:
             self.e.src.start(self.disk_stopped)
             self._act("disk guard: %s free again, restarted %d download(s)" % (fmt_bytes(free), len(self.disk_stopped)))
-            self.disk_stopped = []
+            self.disk_stopped, self.ban_dirty = [], True
 
     def on_complete(self, h, name):
         self.completed.append(h)
@@ -3888,7 +4839,8 @@ class Plus:
             return
         try:
             files = self.e.src.files(h) or []
-        except QbError:
+        except QbError as x:
+            self.note("auto-move failed: %s" % x, "err")
             return
         if not files:
             return
@@ -3910,13 +4862,11 @@ class Plus:
         if not c["on"] or not p or not os.path.isdir(p) or self.e.ks.tripped:   # wait for the VPN
             return
         try:
-            names = os.listdir(p)
+            names = [n for n in os.listdir(p) if n.lower().endswith((".torrent", ".magnet"))]
         except OSError:
             return
         for fn in names[:50]:
             low = fn.lower()
-            if not (low.endswith(".torrent") or low.endswith(".magnet")):
-                continue
             full = os.path.join(p, fn)
             try:
                 if os.path.getsize(full) > 20 * MiB:
@@ -3957,11 +4907,13 @@ class Plus:
         if dl is not None and self.last_dl is not None and 0 <= dl - self.last_dl < 20 * GiB:
             d["dl"] += dl - self.last_dl
         self.last_ul, self.last_dl = ul, dl
-        if len(self.today_ips) > 200000 or self.history.get("_day") != self._day():
+        if len(self.today_ips or ()) > 200000 or self.history.get("_day") != self._day():
             self.today_ips, self.today_cc = set(), set()
             self.history["_day"] = self._day()
+        if self.today_ips is None:      # the app was restarted today: those met earlier are in the profiles
+            self.today_ips = {k for k, pf in self.profiles.items() if time.strftime("%Y-%m-%d", time.localtime(pf[1])) == self._day()}
         for p in peers:
-            self.today_ips.add(p["ip"])
+            self.today_ips.add(ip_hash(p["ip"]))
             if p["cc"]:
                 self.today_cc.add(p["cc"])
         d["peers"] = max(d["peers"], len(self.today_ips))
@@ -4025,8 +4977,8 @@ class Plus:
         self._wk("peak", len(peers), "max")
         wk = self.week
         if ul is not None:
-            if wk.get("ul0") is None:
-                wk["ul0"] = ul
+            if wk.get("ul0") is None or self.new_qb or ul < wk["ul0"]:      # another qBittorrent has its own total
+                wk["ul0"], self.new_qb = ul - wk["c"].get("ul", 0), False
             wk["c"]["ul"] = max(0, ul - wk["ul0"])
         seen = wk.setdefault("seen", {"cc": [], "enc": 0})
         ccs = set(seen["cc"])
@@ -4038,7 +4990,8 @@ class Plus:
         seen["cc"] = sorted(ccs)
         wk["c"]["cc"] = len(ccs)
         wk["c"]["enc"] = max(wk["c"].get("enc", 0), sum(1 for p in peers if p["enc"]))
-        wk["c"]["night"] = len(self.e.ach.sets.get("night", ())) - wk.setdefault("night0", len(self.e.ach.sets.get("night", ())))
+        night = self.e.ach.value("night")
+        wk["c"]["night"] = night - wk.setdefault("night0", night)
         for cid, text, metric, goal, mode in self.challenges():
             if cid in wk["done"]:
                 continue
@@ -4049,7 +5002,7 @@ class Plus:
                 a.vals["chal_pts"] = a.vals.get("chal_pts", 0) + CHAL_POINTS
                 a._bump("challenges", a.vals.get("challenges", 0) + 1)
                 a.dirty = True
-                self.e.emit("chal", name=text.replace("{n}", fmt_goal(goal, "bytes") if metric == "ul" else str(goal)),
+                self.e.emit("chal", name=text.replace("{n}", fmt_goal(goal, "bytes") if metric == "ul" else "{:,}".format(goal)),
                             pts=CHAL_POINTS)
 
     def week_view(self):
@@ -4061,9 +5014,9 @@ class Plus:
                 pct = 1.0 if v is not None and v <= goal else (min(0.99, goal / v) if v else 0)
             else:
                 pct = min(1.0, (v or 0) / goal)
-            g = fmt_goal(goal, "bytes") if metric == "ul" else str(goal)
+            g = fmt_goal(goal, "bytes") if metric == "ul" else "{:,}".format(goal)
             vs = fmt_bytes(v or 0) if metric == "ul" else ("%.1f ms" % v if metric == "ping" and v is not None else
-                                                         str(v if v is not None else 0))
+                                                         "{:,}".format(v if v is not None else 0))
             out.append({"id": cid, "text": text.replace("{n}", g), "value": vs, "goal": g, "pct": pct,
                         "done": cid in (wk.get("done") or []), "pts": CHAL_POINTS})
         y, w, wd = datetime.now().isocalendar()
@@ -4072,8 +5025,9 @@ class Plus:
 
     def report(self):
         days = sorted(k for k in self.history if not k.startswith("_"))
-        last7 = days[-7:]
-        prev7 = days[-14:-7]
+        ago = [(datetime.now() - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(14)]      # real days, not "days with data"
+        last7 = [d for d in days if d in ago[:7]]
+        prev7 = [d for d in days if d in ago[7:]]
         tot = lambda ds, k: sum((self.history[d] or {}).get(k, 0) for d in ds)
         best = max(days, key=lambda d: self.history[d].get("ul", 0), default=None)
         wk = self.week.get("c") or {}
@@ -4121,14 +5075,15 @@ class Plus:
         if s.get("ntfy"):
             jobs.append(("ntfy", s["ntfy"], text.encode("utf-8"), {"Title": "Seed the World", "Tags": "satellite"}))
         if s.get("discord"):
-            jobs.append(("Discord", s["discord"], json.dumps({"content": text[:1900], "username": "Seed the World"}).encode(),
+            jobs.append(("Discord", s["discord"], json.dumps({"content": text[:1900], "username": "Seed the World",
+                                                                     "allowed_mentions": {"parse": []}}).encode(),
                          {"Content-Type": "application/json"}))
         if s.get("tg_token") and self.cfg["alerts"].get("tg_chat"):
             jobs.append(("Telegram", "https://api.telegram.org/bot%s/sendMessage" % s["tg_token"],
                          json.dumps({"chat_id": self.cfg["alerts"]["tg_chat"], "text": text[:3900]}).encode(),
                          {"Content-Type": "application/json"}))
         for name, url, body, hdr in jobs:
-            if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+            if not url.startswith(("http://", "https://")):
                 out.append((name, False, "not an http(s) address"))
                 continue
             try:
@@ -4147,7 +5102,10 @@ class Plus:
             time.sleep(1)
             while self.alert_q:
                 kind, text = self.alert_q.popleft()
-                self._send(text)
+                try:
+                    self._send(text)
+                except Exception:
+                    traceback.print_exc()
 
     # ---------------------------------------------------------------- API
     def get(self, part, q):
@@ -4181,19 +5139,18 @@ class Plus:
             return self.pieces_of((q.get("h") or [""])[0]) or {}
         if part == "automate":
             ss = e.server
-            rss = {}
-            feeds = {}
-            try:
-                rss = e.src.rss_rules() or {}
-                feeds = e.src.rss_feeds() or {}
-            except QbError:
-                pass
-            return {"cfg": {k: self.cfg[k] for k in ("seed", "pt", "sched", "game", "disk", "move", "watch")},
+            if e.error is None:      # else the page would wait for an answer that isn't coming
+                try:
+                    self.rss_seen = (e.src.rss_rules() or {}, e.src.rss_feeds() or {})
+                except QbError:
+                    pass
+            rss, feeds = self.rss_seen
+            return {"cfg": {k: self.cfg[k] for k in SECTIONS},
                     "would_stop": self.would_stop(), "game_running": self.game_running, "in_window": self._in_window(),
                     "alt_on": ss.get("use_alt_speed_limits"), "alt": {"dl": (e.prefs or {}).get("alt_dl_limit"),
                                                                        "ul": (e.prefs or {}).get("alt_up_limit")},
                     "free": ss.get("free_space_on_disk"), "watch_ok": os.path.isdir(self.cfg["watch"].get("path") or ""),
-                    "rss": rss, "feeds": {k: (v.get("url") if isinstance(v, dict) else v) for k, v in feeds.items()},
+                    "rss": rss, "feeds": flat_feeds(feeds),
                     "log": [x for x in self.log if x["msg"].startswith(("auto:", "watch folder", "automation"))][:40],
                     "demo": self.demo}
         if part == "insight":
@@ -4208,6 +5165,9 @@ class Plus:
                     "boot_guard": self.cfg["boot_guard"]}
         if part == "qbsetup":
             return e.qbsetup.status()
+        if part == "update":
+            e.page_t = now()
+            return e.upd.view()
         if part == "places":
             return e.places.view()
         return {"error": "unknown part"}
@@ -4215,6 +5175,8 @@ class Plus:
     def post(self, d):
         a = d.get("action")
         e = self.e
+        if a == "update":
+            return e.upd.post(d)
         if a == "rules":
             rules = []
             for r in (d.get("rules") or [])[:40]:
@@ -4233,9 +5195,7 @@ class Plus:
         if a == "ban":
             keys = [(str(x[0]), str(x[1])) for x in (d.get("peers") or [])[:500] if isinstance(x, list) and len(x) == 2]
             dur = max(0, int(d.get("dur") or 0))
-            with e.lock:
-                n = e.ban(keys, reason=str(d.get("reason") or "banned by you")[:80], until=(now() + dur) if dur else 0,
-                          src="manual")
+            n = e.ban(keys, reason=str(d.get("reason") or "banned by you")[:80], until=(now() + dur) if dur else 0, src="manual")
             return {"banned": n}
         if a == "crawl_add":
             asn = str(d.get("asn") or "").split(" ")[0].strip().upper()
@@ -4278,16 +5238,19 @@ class Plus:
             self.save_cfg()
             return {"ok": True}
         if a == "leak":
-            with e.lock:
-                return self.leak_test()
+            return self.leak_test()
         if a == "boot_guard":
             self.cfg["boot_guard"] = bool(d.get("on"))
             self.save_cfg()
             return {"ok": True}
         if a == "auto":
             sec = d.get("sec")
-            if sec in ("seed", "pt", "sched", "game", "disk", "move", "watch") and isinstance(d.get("cfg"), dict):
-                self.cfg[sec] = _merge(_merge(PLUS_DEFAULTS[sec], self.cfg[sec]), d["cfg"])
+            if sec in SECTIONS and isinstance(d.get("cfg"), dict):
+                new, old = dict(self.cfg[sec], **d["cfg"]), self.cfg[sec]
+                for k, v in PLUS_DEFAULTS[sec].items():      # an empty number box: what it was, not zero
+                    if isinstance(v, (int, float)) and not isinstance(v, bool):
+                        new[k] = number(new.get(k), old[k])
+                self.cfg[sec] = clean_section(sec, new)
                 self.save_cfg()
                 self.timers["auto"] = 0
                 return {"ok": True, "cfg": self.cfg[sec]}
@@ -4357,16 +5320,21 @@ class Plus:
         e = self.e
         if e.demo:
             return {"error": "the demo doesn't use qBittorrent"}
-        url = str(d.get("url") or "").strip().rstrip("/")
-        pu = urllib.parse.urlsplit(url)
-        if pu.scheme not in ("http", "https") or not pu.hostname:
+        url = str(d.get("url") or "").strip()
+        try:      # copied from a browser, or typed without the http://
+            pu = urllib.parse.urlsplit(url if "://" in url else "http://" + url)
+            url = urllib.parse.urlunsplit((pu.scheme, pu.netloc, pu.path.rstrip("/"), "", ""))
+            ok = pu.scheme in ("http", "https") and pu.hostname and pu.port != 0 and url.isascii() and " " not in url
+        except ValueError:
+            ok = False
+        if not ok:
             return {"error": "Enter the Web UI address, e.g. http://127.0.0.1:8080"}
         user, pw = str(d.get("user") or "").strip(), str(d.get("password") or "")
         qb = QBittorrent(url, user or None, pw or None)
         try:
-            ver = qb.call("app/version", raw=True)
+            ver = qb.version()
         except QbError as x:
-            return {"error": str(x)}
+            return {"error": "Something answers at that address, but it isn't qBittorrent's Web UI." if "not found:" in str(x) else str(x)}
         e.use_qb(url, user, pw)
         self.note("connected to qBittorrent %s at %s" % (ver, url))
         return {"ok": True, "version": ver, "saved_password": bool(pw and sys.platform == "win32")}
@@ -4656,16 +5624,16 @@ def close_gracefully(pids):
         return False
 
 
-def start_detached(cmd):
+def start_detached(cmd, env=None, what="qBittorrent"):
     """Start a program that keeps running after Seed the World quits (breaks away from any job Seed the World is in)."""
     base = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
     for flags in (base | 0x01000000, base):  # + CREATE_BREAKAWAY_FROM_JOB, refused if the job doesn't allow it
         try:
-            return subprocess.Popen(cmd, cwd=os.path.dirname(cmd[0]), close_fds=True, stdin=subprocess.DEVNULL,
+            return subprocess.Popen(cmd, cwd=os.path.dirname(cmd[0]), env=env, close_fds=True, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
         except OSError as x:
             err = x
-    raise QbError("Couldn't start qBittorrent: %s" % err)
+    raise QbError("Couldn't start %s: %s" % (what, err))
 
 
 _browse_lock = threading.Lock()
@@ -4720,9 +5688,9 @@ class QbSetup:
     # -- what's on this PC
     def procs(self, fresh=False):
         t, ps = self._procs
-        if fresh or now() - t > 3:
+        if fresh or not t or ticking() - t > 3:
             ps = qb_processes()
-            self._procs = (now(), ps)
+            self._procs = (ticking(), ps)
         return ps
 
     def target(self, fresh=False):
@@ -4811,8 +5779,8 @@ class QbSetup:
         self.e.emit("sys", msg="setup: " + msg)
 
     def _wait(self, cond, secs, every=1.0):
-        end = now() + secs
-        while now() < end:
+        end = ticking() + secs
+        while ticking() < end:
             if self.cancelled:
                 raise QbError("Setup cancelled.")
             if cond():
@@ -4930,7 +5898,7 @@ class QbSetup:
 
         def up():
             try:
-                qb.call("app/version", raw=True)
+                qb.version()
                 return True
             except QbError as x:
                 if str(x) in (REJECTED_MSG, BANNED_MSG):
@@ -4940,7 +5908,7 @@ class QbSetup:
         if not self._wait(up, 300, 1.5):
             raise QbError("qBittorrent is running, but its Web UI didn't answer on %s. If you changed its address "
                           "or port, use It's already set up." % url)
-        ver = qb.call("app/version", raw=True).strip() or ver
+        ver = qb.version()
         bound = self._bind_vpn(qb) if want_vpn else ""
         if t["profile"]:
             self.e.cfg["qb_profile"] = t["profile"]
@@ -5066,14 +6034,97 @@ class QbSetup:
 # --------------------------------------------------------------------------- places: passport, place of the day, Street View
 
 
-def maps_url(kind, lat, lon):
-    """Google Maps URLs need no API key. Street View opens at the closest panorama; the map view is for places Google
-    hasn't photographed."""
-    at = urllib.parse.quote("%.5f,%.5f" % (lat, lon), safe="")
+def maps_url(kind, lat, lon, pano=None):
+    """Google Maps URLs need no API key. Street View only opens within 50 m of a photo and is black anywhere else, so
+    pano is what street_near() found."""
+    at = urllib.parse.quote("%.6f,%.6f" % (lat, lon), safe="")
     if kind == "street":
-        return "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=" + at
+        url = "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=" + at
+        if pano and pano["road"]:      # only Google's own photos can be named in a link; the rest open by their exact spot
+            url += "&pano=" + urllib.parse.quote(pano["id"], safe="")
+        return url + ("&heading=%d" % pano["heading"] if pano and pano["heading"] is not None else "")
     return "https://www.google.com/maps/@?api=1&map_action=map&center=%s&zoom=%d&basemap=satellite" % (
         at, 5 if kind == "country" else 13)
+
+
+# The lookup Google Maps itself does when it opens a Street View link, without an API key. The link always asks for 50 m;
+# here the distance can be chosen. 2 = photographed by Google's cars, 10 = 360° photos other people uploaded.
+SV_FIND = ("/maps/photometa/si/v1?hl=en&gl=us&pb=!1m4!1smaps_sv.tactile!11m2!2m1!1b1!2m4!1m2!3d%.6f"
+           "!4d%.6f!2d%d!3m10!2m2!1sen!2sus!9m1!1e2!11m4!1m3!1e%d!2b1!3e2!4m3!1e1!1e2!1e6")
+SV_ROAD, SV_USER = 2, 10
+SV_NEAR, SV_MAX = 10, 75      # km: within this it's still the same area; farther than SV_MAX isn't "there" any more
+
+
+class GoogleLine:
+    """One connection to www.google.com for the few questions of a search, instead of a new one for each."""
+
+    def __init__(self):
+        self.c = None
+
+    def get(self, path):
+        for last in (False, True):
+            try:
+                if self.c is None:
+                    self.c = http.client.HTTPSConnection("www.google.com", timeout=4)
+                self.c.request("GET", path, headers={"User-Agent": "Mozilla/5.0"})
+                r = self.c.getresponse()
+                body = r.read(2 ** 20)
+                if r.status != 200:
+                    raise ValueError("Google answered HTTP %d" % r.status)
+                return body.decode("utf-8", "replace")
+            except (OSError, http.client.HTTPException) as e:      # a VPN drops a connection now and then: try once more
+                self.close()
+                if last:
+                    raise OSError("can't reach Google: %s" % e)
+
+    def close(self):
+        if self.c:
+            self.c.close()
+            self.c = None
+
+
+def street_find(line, lat, lon, km, kind):
+    """A Street View photo of this kind within km of a point, or None. OSError or ValueError if Google can't be reached or
+    answers something unexpected."""
+    text = line.get(SV_FIND % (lat, lon, round(km * 1000), kind))
+    if not text.startswith(")]}'"):
+        raise ValueError("unexpected answer")
+    d = json.loads(text[4:])
+    try:
+        if len(d[1]) < 2:
+            return None
+        pano = str(d[1][1][1])
+    except (IndexError, TypeError, KeyError):
+        if d and d[0] and d[0][0] == 5:      # "not found"
+            return None
+        raise ValueError("unexpected answer")
+    at = re.search(r"\[null,null,(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)\](?:,\[[^\[\]]*\],\[(\d+(?:\.\d+)?))?", text)
+    if not at or not re.fullmatch(r"[\w-]{8,80}", pano):
+        raise ValueError("unexpected answer")
+    la, lo = float(at[1]), float(at[2])
+    return {"id": pano, "lat": la, "lon": lo, "km": round(haversine(lat, lon, la, lo), 2), "road": kind == SV_ROAD,
+            "heading": round(float(at[3])) % 360 if at[3] else None}
+
+
+def street_near(lat, lon):
+    """The nearest road with Street View. Where Google's cars haven't been, the nearest 360° photo someone uploaded; None if
+    there's nothing at all within SV_MAX km. The circle grows step by step, because in a big one Google picks a photo it
+    likes and not the nearest."""
+    line = GoogleLine()
+    try:
+        return _street_near(line, lat, lon)
+    finally:
+        line.close()
+
+
+def _street_near(line, lat, lon):
+    for kind, steps in ((SV_ROAD, (0.05, 0.3, 2, SV_NEAR)), (SV_USER, (0.3, 2, SV_NEAR)), (SV_ROAD, (30, SV_MAX)),
+                        (SV_USER, (30, SV_MAX))):
+        for km in steps:
+            hit = street_find(line, lat, lon, km, kind)
+            if hit:
+                return hit
+    return None
 
 
 class Places:
@@ -5082,11 +6133,12 @@ class Places:
     def __init__(self, eng):
         self.e = eng
         self.path = None if eng.demo else os.path.join(data_dir(), "places.json")
-        d = load_json(self.path, {}) if self.path else {}
-        self.days = d.get("days", {})
+        d = load_json(self.path, {}, keep=True) if self.path else {}
+        self.days = d.get("days") or {}
         self.lock = threading.RLock()
         self.dirty = False
         self.tried = 0
+        self.streets = {}
         if eng.demo:
             r = random.Random(11)
             for i, c in enumerate(r.sample(DEMO_CITIES, 9), 1):
@@ -5102,7 +6154,11 @@ class Places:
                 self.days.pop(k)
             obj = {"days": dict(self.days)}
             self.dirty = False
-        save_json(self.path, obj)
+        try:
+            save_json(self.path, obj)
+        except OSError:
+            self.dirty = True
+            raise
 
     @staticmethod
     def day(back=0):
@@ -5198,6 +6254,15 @@ class Places:
                 "countries": [{"cc": cc, "n": c["n"], "ct": c.get("ct"), "km2": round(c.get("km2", 0)),
                                "lat": c["ly"], "lon": c["lx"]} for cc, c in COUNTRIES.items()]}
 
+    def street(self, lat, lon):
+        """street_near(), remembered while the app runs: roads don't move, and most looks are at the same few cities."""
+        key = (round(lat, 4), round(lon, 4))
+        if key not in self.streets:
+            if len(self.streets) > 5000:
+                self.streets.clear()
+            self.streets[key] = street_near(lat, lon)
+        return self.streets[key]
+
     def see(self, d):
         """Open Street View (or the satellite map) in the default browser and remember that you looked."""
         kind = d.get("kind") if d.get("kind") in ("street", "map", "country") else "street"
@@ -5207,7 +6272,17 @@ class Places:
             return {"error": "No location known for this one."}
         if not (-90 <= lat <= 90 and -180 <= lon <= 180):     # also refuses NaN
             return {"error": "No location known for this one."}
-        url = maps_url(kind, lat, lon)
+        snap, note = None, ""
+        if kind == "street":
+            try:
+                snap = self.street(lat, lon)
+                if snap:
+                    lat, lon = snap["lat"], snap["lon"]
+                else:
+                    kind, note = "map", "Google has no street photos within %d km, so here it is from above." % SV_MAX
+            except (OSError, ValueError):      # offline, or Google changed something: the plain link still often works
+                note = "Couldn't check where the nearest street photos are. If the screen stays black, use From above."
+        url = maps_url(kind, lat, lon, snap)
         opened = True
         if not os.environ.get("SEEDTHEWORLD_NO_OPEN"):         # tests don't need real browser tabs
             try:
@@ -5227,10 +6302,25 @@ class Places:
             with self.e.lock:
                 for ev in self.e.ach.on_sight(city, cc, streak):
                     self.e.emit(ev.pop("k"), **ev)
-        return {"ok": True, "opened": bool(opened), "url": url, "streak": self.streak()}
+        return {"ok": True, "opened": bool(opened), "url": url, "streak": self.streak(), "kind": kind, "note": note,
+                "km": snap["km"] if snap else None}
 
 
 # --------------------------------------------------------------------------- web server
+
+
+class DashboardServer(http.server.ThreadingHTTPServer):
+    """On Windows, Python's default lets several programs listen on the same port, and whichever came first gets the
+    visitors, even if it hangs. This one takes the port for itself, so a second copy gets an error instead."""
+    daemon_threads = True
+    request_queue_size = 128      # the default, 5, makes a busy PC refuse the dashboard's own requests
+    allow_reuse_address = sys.platform != "win32"
+
+    def server_bind(self):
+        if sys.platform == "win32":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        socketserver.TCPServer.server_bind(self)      # http.server's own version also looks up this PC's name, which hangs when DNS does
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -5251,7 +6341,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _json(self, obj, code=200):
-        self._send(code, json.dumps(obj, separators=(",", ":"), default=list).encode(), "application/json")
+        try:
+            text = json.dumps(obj, separators=(",", ":"), default=list, allow_nan=False)
+        except ValueError:      # a browser can't read NaN or Infinity: the whole page would stand still
+            text = json.dumps(json.loads(json.dumps(obj, default=list), parse_constant=lambda c: None), separators=(",", ":"))
+        self._send(code, text.encode(), "application/json")
 
     def _host_ok(self):
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
@@ -5261,23 +6355,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # Writes (kill switch, bans) need: a local Host, a same-origin Origin if the browser sends one, our custom
         # header (a cross-site page can't add it without a CORS preflight, which we never answer) and JSON.
         org = self.headers.get("Origin")
-        if not self._host_ok() or self.headers.get("X-SwarmScope") != "1" or \
-                (org and urllib.parse.urlsplit(org).hostname not in ("127.0.0.1", "localhost", "::1")):
+        try:
+            ours = not org or urllib.parse.urlsplit(org).hostname in ("127.0.0.1", "localhost", "::1")
+            path = urllib.parse.urlsplit(self.path).path
+        except ValueError:
+            ours, path = False, ""
+        if not ours or not self._host_ok() or self.headers.get("X-SwarmScope") != "1":
             return self._send(403, b"forbidden", "text/plain")
         try:
             n = int(self.headers.get("Content-Length") or 0)
-            d = json.loads(self.rfile.read(min(n, 65536)).decode("utf-8")) if 0 < n <= 65536 else {}
-        except ValueError:
+            if n > 4 * MiB:
+                self.close_connection = True
+                return self._json({"error": "that's too much text at once (4 MB is the limit)"}, 413)
+            d = json.loads(self.rfile.read(n).decode("utf-8")) if n > 0 else {}
+        except (ValueError, RecursionError):
             return self._json({"error": "bad json"}, 400)
         if not isinstance(d, dict):
             return self._json({"error": "bad json"}, 400)
-        path = urllib.parse.urlsplit(self.path).path
         if path == "/api/plus":
             try:
                 return self._json(self.engine.plus.post(d))
             except QbError as e:
                 return self._json({"error": str(e)}, 502)
-            except (TypeError, ValueError) as e:
+            except (TypeError, ValueError, KeyError, AttributeError, IndexError, OverflowError) as e:
                 return self._json({"error": "bad request: %s" % e}, 400)
         if path != "/api/security":
             return self._send(404, b"not found", "text/plain")
@@ -5285,13 +6385,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json(self.engine.security_action(d))
         except QbError as e:
             self._json({"error": str(e)}, 502)
+        except (TypeError, ValueError, KeyError, AttributeError) as e:
+            self._json({"error": "bad request: %s" % e}, 400)
 
     def do_GET(self):
         if not self._host_ok():
             return self._send(403, b"forbidden", "text/plain")
-        u = urllib.parse.urlsplit(self.path)
-        q = urllib.parse.parse_qs(u.query)
         e = self.engine
+        try:
+            u = urllib.parse.urlsplit(self.path)
+            q = urllib.parse.parse_qs(u.query)
+        except ValueError:
+            return self._send(404, b"not found", "text/plain")
         try:
             if u.path in ("/", "/index.html"):
                 return self._file("index.html", "text/html; charset=utf-8")
@@ -5299,11 +6404,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._file("world.json", "application/json", cache=True)
             if u.path in ("/icon.png", "/favicon.ico"):
                 return self._file("icon.png", "image/png", cache=True)
+            if u.path == "/streetview.png":
+                return self._file("streetview.png", "image/png", cache=True)
             if u.path == "/api/state":
                 try:
                     since = int((q.get("since") or ["-1"])[0])
                 except ValueError:
                     since = -1
+                if self.headers.get("Sec-Fetch-Site"):      # a dashboard, not another copy asking if this port is taken
+                    e.page_t = now()
                 return self._json(e.state((q.get("sel") or [None])[0], since))
             if u.path == "/api/peer":
                 d = e.peer_detail((q.get("h") or [""])[0], (q.get("k") or [""])[0])
@@ -5313,7 +6422,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._json(e.plus.get((q.get("part") or [""])[0], q))
                 except QbError as x:
                     return self._json({"error": str(x)}, 502)
-            if u.path in ("/plus.js", "/plus.css", "/seed.js", "/seed.css", "/look.js"):
+            if u.path in ("/plus.js", "/plus.css", "/seed.js", "/seed.css", "/look.js", "/update.js"):
                 return self._file(u.path[1:], "text/javascript; charset=utf-8" if u.path.endswith("js") else
                                   "text/css; charset=utf-8")
             if u.path == "/api/achievements":
@@ -5323,15 +6432,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if u.path == "/api/security":
                 return self._json(e.security())
             self._send(404, b"not found", "text/plain")
-        except (BrokenPipeError, ConnectionResetError):
+        except ConnectionError:      # the window was closed before the answer was out
             pass
+        except Exception as x:
+            traceback.print_exc()
+            self._json({"error": "internal error: %s" % x}, 500)
+
+    kept = {}      # name: content, once keep_files() has run
+
+    @classmethod
+    def keep_files(cls):
+        """The exe unpacks its files into Windows' temp folder, and cleaners may empty that while it sits in the tray for
+        days. So it keeps the dashboard in memory."""
+        try:
+            for name in os.listdir(WEB):
+                with open(os.path.join(WEB, name), "rb") as fh:
+                    cls.kept[name] = fh.read()
+        except OSError:
+            pass      # then _file() reads it when it's asked for
 
     def _file(self, name, ctype, cache=False):
-        try:
-            with open(os.path.join(WEB, name), "rb") as fh:
-                self._send(200, fh.read(), ctype, cache)
-        except OSError:
-            self._send(404, b"missing " + name.encode(), "text/plain")
+        body = self.kept.get(name)
+        if body is None:
+            try:
+                with open(os.path.join(WEB, name), "rb") as fh:
+                    body = fh.read()
+            except OSError:
+                return self._send(404, b"missing " + name.encode(), "text/plain")
+        self._send(200, body, ctype, cache)
 
 
 def parse_home(s):
@@ -5344,6 +6472,422 @@ def parse_home(s):
         raise SystemExit('--home must look like: "52.37,4.90,Amsterdam NL"')
     name = ", ".join(parts[2:]) or "home"
     return {"lat": lat, "lon": lon, "name": name, "city": name.split(" ")[0]}
+
+
+# --------------------------------------------------------------------------- updates
+REPO = "0x9cf3/swarmscope"
+UPD_EXE = "SeedTheWorld.exe"
+UPD_FILE = "https://github.com/%s/releases/latest/download/update.json" % REPO      # every release has one
+UPD_API = "https://api.github.com/repos/%s/releases/latest" % REPO      # 60 questions an hour per IP: a shared VPN uses that up
+UPD_GET = "https://github.com/%s/releases/download/v%%s/%s" % (REPO, UPD_EXE)
+UPD_HOSTS = ("github.com", "api.github.com", ".githubusercontent.com")
+UPD_ENV = "SEEDTHEWORLD_UPDATED"      # set for the new version when the old one starts it: "old pid:old version"
+
+
+class UpdError(Exception):
+    pass
+
+
+class UpdCancelled(Exception):
+    pass
+
+
+def ver_tuple(v):
+    m = re.fullmatch(r"v?(\d{1,4})\.(\d{1,4})\.(\d{1,4})", str(v).strip())
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def upd_url_ok(url):
+    u = urllib.parse.urlsplit(url)
+    h = (u.hostname or "").lower()
+    return u.scheme == "https" and any(h == x or x.startswith(".") and h.endswith(x) for x in UPD_HOSTS)
+
+
+class _UpdRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not upd_url_ok(newurl):
+            raise UpdError("GitHub sent the download somewhere else, so it was stopped.")
+        return urllib.request.HTTPRedirectHandler.redirect_request(self, req, fp, code, msg, headers, newurl)
+
+
+def fetch_roots():
+    """A new PC doesn't have every root certificate yet: Windows gets one the first time a Windows program needs it, and
+    Python only sees what's already there. So let Windows' own curl say hello first."""
+    curl = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "curl.exe")
+    for h in ("github.com", "api.github.com", "release-assets.githubusercontent.com"):
+        try:
+            subprocess.run([curl, "-sI", "--max-time", "8", "https://%s/" % h], capture_output=True, timeout=12, creationflags=NO_WINDOW)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+def upd_open(url, headers=None, timeout=20):
+    if not upd_url_ok(url):
+        raise UpdError("That's not a GitHub address.")
+    head = {"User-Agent": "SeedTheWorld/" + VERSION}
+    head.update(headers or {})
+    for last in (False, True):
+        try:
+            return urllib.request.build_opener(_UpdRedirect).open(urllib.request.Request(url, headers=head), timeout=timeout)
+        except urllib.error.URLError as x:
+            if last or not isinstance(x.reason, ssl.SSLCertVerificationError):
+                raise
+            fetch_roots()
+
+
+def upd_latest():
+    """The newest release: its version, download address, size and SHA-256."""
+    try:
+        with upd_open(UPD_FILE) as r:
+            d = json.loads(r.read(65536).decode("utf-8"))
+        v, size, sha = str(d["version"]), int(d["size"]), str(d["sha256"]).lower()
+        if ver_tuple(v) and size > 0 and re.fullmatch("[0-9a-f]{64}", sha):
+            v = "%d.%d.%d" % ver_tuple(v)
+            return {"v": v, "url": UPD_GET % v, "size": size, "sha": sha}
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+        pass      # an older release without that file, or it can't be read: ask GitHub's API
+    with upd_open(UPD_API, {"Accept": "application/vnd.github+json"}) as r:
+        d = json.loads(r.read(1 << 20).decode("utf-8"))
+    v = ver_tuple(d.get("tag_name"))
+    if not v:
+        return None
+    f = next((a for a in d.get("assets") or [] if a.get("name") == UPD_EXE), {})
+    sha = str(f.get("digest") or "").lower()
+    return {"v": "%d.%d.%d" % v, "url": f.get("browser_download_url"), "size": int(f.get("size") or 0),
+            "sha": sha[7:] if re.fullmatch("sha256:[0-9a-f]{64}", sha) else None}
+
+
+def upd_why(x):
+    """What went wrong, for people."""
+    if isinstance(x, (UpdError, QbError)):
+        return str(x)
+    if isinstance(x, urllib.error.HTTPError):
+        return ("GitHub gets too many questions from your address right now. That's normal on a shared VPN server: try again "
+                "later, or switch servers." if x.code in (403, 429) else "GitHub answered with error %d. Try again later." % x.code)
+    if isinstance(x, OSError) and x.errno == 28:
+        return "There's no space left on the disk."
+    if isinstance(x, (OSError, http.client.HTTPException)):
+        return "GitHub can't be reached (%s)." % (getattr(x, "reason", None) or x)
+    return "%s: %s" % (type(x).__name__, x)
+
+
+def patiently(fn, *a, secs=10, errors=PermissionError):
+    """Windows and virus scanners hold on to a program's file for a moment after it was written or closed."""
+    end = ticking() + secs
+    while True:
+        try:
+            return fn(*a)
+        except errors:
+            if ticking() > end:
+                raise
+            time.sleep(0.25)
+
+
+class Updater:
+    """Looks for a newer release on GitHub. One click downloads it, checks it, puts it in this program's place and
+    restarts into it. The old version only leaves once the new one is up, and comes back if that fails."""
+
+    BUSY = ("download", "verify", "install", "restart")
+
+    def __init__(self, eng):
+        self.eng, self.lock = eng, threading.RLock()
+        self.stage, self.err = "idle", None      # idle, download, verify, install, restart or error
+        self.new = None                          # the newer release, if there is one
+        self.checked, self.check_err, self.checking, self.next = 0, None, False, 0
+        self.got, self.win, self.stop = 0, collections.deque(), threading.Event()
+        self.came_from, self.told, self.srv = None, None, None
+
+    def cfg(self):
+        c = self.eng.cfg.get("updates")
+        if not isinstance(c, dict):
+            c = self.eng.cfg["updates"] = {}
+        return c
+
+    def start(self):
+        if not self.eng.demo:
+            threading.Thread(target=self._watch, daemon=True, name="updates").start()
+
+    def _watch(self):
+        time.sleep(4)
+        self._sweep()
+        while True:
+            if self.cfg().get("auto", True) and now() >= self.next and self.stage not in self.BUSY:
+                try:
+                    self.check()
+                except Exception:
+                    traceback.print_exc()
+                    self.next = now() + 3600
+            n, tray = self.new, getattr(self.eng, "tray", None)
+            if n and tray and self.told != n["v"] and self._ask() and now() - self.eng.page_t > 10:      # nobody's looking
+                self.told = n["v"]
+                try:
+                    tray.icon.notify("Open the dashboard to update. It takes one click.", "Seed the World %s is out" % n["v"])
+                except Exception:
+                    pass
+            time.sleep(5)
+
+    @staticmethod
+    def _sweep():
+        """The version before this one, and downloads that never finished."""
+        if not FROZEN:
+            return
+        d, name = os.path.split(sys.executable)
+        for f in os.listdir(d):
+            if re.fullmatch(re.escape(name) + r"\.(new|old|\d+\.old)", f):
+                try:
+                    patiently(os.remove, os.path.join(d, f), secs=30)
+                except OSError:
+                    pass
+
+    def check(self):
+        with self.lock:
+            if self.checking or self.stage in self.BUSY:
+                return
+            self.checking = True
+        n, err = None, None
+        try:
+            n = upd_latest()
+        except Exception as x:
+            err = upd_why(x)
+        with self.lock:
+            self.checking, self.check_err = False, err
+            self.next = now() + (1800 if err else 6 * 3600)
+            if err:
+                return
+            self.checked = now()
+            if n and ver_tuple(n["v"]) > ver_tuple(VERSION) and n["size"]:
+                fresh = not self.new or self.new["v"] != n["v"]
+                self.new = n
+                if self.stage == "error":
+                    self.stage, self.err = "idle", None
+            else:      # nothing newer, or the release is still being put together
+                self.new, fresh = None, False
+        if fresh:
+            self.eng.emit("sys", msg="Seed the World %s is out (this is %s)" % (n["v"], VERSION))
+
+    def _ask(self):
+        """Not again within a day after LATER, unless there's an even newer one."""
+        w = self.cfg().get("later") or {}
+        return not (self.new and w.get("v") == self.new["v"] and 0 < (w.get("until") or 0) - now() < 2 * DAY)
+
+    def view(self):
+        with self.lock:
+            n, t, w = self.new or {}, ticking(), self.win
+            while len(w) > 2 and t - w[0][0] > 3:
+                w.popleft()
+            sp = (w[-1][1] - w[0][1]) / max(0.2, t - w[0][0]) if self.stage == "download" and len(w) > 1 else 0
+            return {"now": VERSION, "new": n.get("v"), "size": n.get("size"), "stage": self.stage, "got": self.got, "speed": round(sp),
+                    "eta": round((n.get("size", 0) - self.got) / sp, 1) if sp > 0 else None, "err": self.err,
+                    "stopping": self.stop.is_set(), "checked": self.checked, "check_err": self.check_err, "checking": self.checking,
+                    "auto": bool(self.cfg().get("auto", True)), "ask": bool(n) and self._ask(), "exe": FROZEN,
+                    "demo": self.eng.demo, "from": self.came_from, "page": "https://github.com/%s/releases/latest" % REPO}
+
+    def post(self, d):
+        do = d.get("do")
+        if self.eng.demo:
+            return {"error": "The demo doesn't update itself."}
+        if do == "check":
+            self.check()
+        elif do == "start":
+            with self.lock:
+                if self.stage in self.BUSY:
+                    return self.view()
+                if not FROZEN:
+                    return {"error": "This copy runs from the source code. Get the new code with: git pull"}
+                if not self.new:
+                    return {"error": "You already have the newest version."}
+                self.stage, self.err, self.got = "download", None, 0
+                self.win.clear()
+                self.stop.clear()
+            threading.Thread(target=self._run, daemon=True, name="update").start()
+        elif do == "cancel":
+            if self.stage == "download":
+                self.stop.set()
+        elif do == "later":
+            if self.new:
+                self.cfg()["later"] = {"v": self.new["v"], "until": int(now()) + 86400}
+                self.eng.save_cfg()
+        elif do == "auto":
+            self.cfg()["auto"] = bool(d.get("on"))
+            self.next = 0
+            self.eng.save_cfg()
+        return self.view()
+
+    def _run(self):
+        n, exe = self.new, sys.executable
+        part = exe + ".new"
+        self.eng.emit("sys", msg="updating to Seed the World %s" % n["v"])
+        try:
+            self._download(n, part)
+            self.stage = "verify"
+            self._verify(n, part)
+            self.stage = "install"
+            self._swap(part, exe)
+        except UpdCancelled:
+            self.stage, self.got = "idle", 0
+            self.stop.clear()
+        except Exception as x:
+            self.err = upd_why(x)
+            self.stage = "error"
+            self.eng.emit("err", msg="update: " + self.err)
+        try:
+            os.remove(part)
+        except OSError:
+            pass
+
+    def _download(self, n, part):
+        folder = os.path.dirname(part)
+        if not n["sha"] or not n["url"]:
+            raise UpdError("This release has no checksum, so it can't be checked. Nothing was changed.")
+        if shutil.disk_usage(folder).free < n["size"] + (100 << 20):
+            raise UpdError("There isn't enough space left on the disk for the update.")
+        try:
+            fh = open(part, "wb")
+        except OSError as x:
+            raise UpdError("Seed the World can't write to its own folder (%s): %s. Move %s to a folder of your own, like Documents, "
+                           "and try again." % (folder, x.strerror or x, os.path.basename(sys.executable)))
+        with fh:
+            tries = 0
+            while self.got < n["size"]:
+                was, err = self.got, UpdError("GitHub closed the connection too early.")
+                try:
+                    with upd_open(n["url"], {"Range": "bytes=%d-" % was} if was else None) as r:
+                        if was and not (r.status == 206 and (r.headers.get("Content-Range") or "").startswith("bytes %d-" % was)):
+                            fh.seek(0)      # it starts from the beginning again
+                            fh.truncate()
+                            was = self.got = 0
+                        while not self.stop.is_set():
+                            b = r.read(65536)
+                            if not b:
+                                break
+                            try:
+                                fh.write(b)
+                            except OSError as x:
+                                raise UpdError(upd_why(x) if x.errno == 28 else "The download can't be saved: %s" % x)
+                            with self.lock:
+                                self.got += len(b)
+                                self.win.append((ticking(), self.got))
+                            if self.got > n["size"]:
+                                raise UpdError("The download is bigger than it should be, so it was stopped. Nothing was changed.")
+                except (OSError, http.client.HTTPException) as x:
+                    err = x
+                if self.stop.is_set():
+                    raise UpdCancelled()
+                if self.got < n["size"]:      # the connection broke: carry on from here
+                    tries = 1 if self.got - was > (1 << 20) else tries + 1
+                    if tries > 5:
+                        raise err
+                    self.stop.wait(min(2 ** tries, 15))
+            fh.flush()
+            os.fsync(fh.fileno())
+
+    @staticmethod
+    def _verify(n, part):
+        h = hashlib.sha256()
+        with open(part, "rb") as fh:
+            top = fh.read(2)
+            fh.seek(0)
+            for b in iter(lambda: fh.read(1 << 20), b""):
+                h.update(b)
+        if os.path.getsize(part) != n["size"] or not hmac.compare_digest(h.hexdigest(), n["sha"]):
+            raise UpdError("The download doesn't match its checksum, so it wasn't installed. Nothing was changed. Try again.")
+        v = exe_version(part) if top == b"MZ" else ""
+        if v != n["v"]:      # it would offer the same update forever
+            raise UpdError("The download isn't version %s, so it wasn't installed. Nothing was changed." % n["v"])
+
+    def _swap(self, part, exe):
+        """Windows can't overwrite a running program, but it can rename it."""
+        old = exe + ".old"
+        if os.path.exists(old):
+            try:
+                os.remove(old)
+            except OSError:
+                old = "%s.%d.old" % (exe, now())
+        patiently(os.rename, exe, old)
+        try:
+            patiently(os.rename, part, exe)
+            self._hand_over(exe)
+        except BaseException:
+            if os.path.exists(exe):
+                patiently(os.remove, exe, secs=20)
+            patiently(os.rename, old, exe, secs=20)
+            raise
+
+    def _hand_over(self, exe):
+        """Start the new version. It says it's up, and waits for this one to save and close before it opens anything."""
+        ready = os.path.join(data_dir(), "update-ready")
+        try:
+            os.remove(ready)
+        except OSError:
+            pass
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("_PYI", "_MEIPASS"))}
+        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"      # it unpacks its own files instead of using this one's
+        env[UPD_ENV] = "%d:%s" % (os.getpid(), VERSION)
+        argv = list(sys.argv[1:])
+        if (now() - self.eng.page_t < 10 or not OPEN_IN_TAB and app_window_open()) and "--no-browser" not in argv:
+            argv.append("--no-browser")      # the dashboard that's open reloads by itself
+        p = start_detached([exe] + argv, env, "the new version")
+        end = ticking() + 120      # a virus scanner can take its time with a new program
+        while not os.path.exists(ready):
+            if p.poll() is not None or ticking() > end:
+                subprocess.run(["taskkill", "/pid", str(p.pid), "/t", "/f"], capture_output=True, creationflags=NO_WINDOW)
+                raise UpdError("The new version didn't start, so you're still on %s. A virus scanner may have blocked it." % VERSION)
+            time.sleep(0.1)
+        self.stage = "restart"
+        time.sleep(1.2)      # let the dashboard see it
+        tray = getattr(self.eng, "tray", None)
+        try:
+            if tray:
+                tray.quit()      # takes the icon away, then saves and quits
+                time.sleep(5)
+        except Exception:
+            pass
+        shut_down(self.eng, self.srv)
+
+    def leave_note(self):
+        """Written as the very last thing, so the new version knows what this one was doing."""
+        save_json(os.path.join(data_dir(), "update-state.json"), {"t": now(), "ks": self.eng.ks.hand_over()})
+
+    def landed(self, came_from):
+        """The new version's side: carry on with what the old one was doing."""
+        f = os.path.join(data_dir(), "update-state.json")
+        d = load_json(f, {})
+        for x in (f, os.path.join(data_dir(), "update-ready")):
+            try:
+                os.remove(x)
+            except OSError:
+                pass
+        if not came_from:
+            return
+        self.came_from = came_from
+        self.eng.emit("sys", msg="updated from %s to %s" % (came_from, VERSION))
+        if isinstance(d, dict) and now() - (d.get("t") or 0) < 180:
+            self.eng.ks.take_over(d.get("ks") or {})
+
+    def say_landed(self, tray):
+        time.sleep(8)
+        if self.came_from and not self.eng.page_t:      # no dashboard is open to show it
+            try:
+                tray.icon.notify("It runs here in the tray. Click the globe icon to open the dashboard.", "Seed the World is now version " + VERSION)
+            except Exception:
+                pass
+
+
+def updated_from():
+    """If the updater started this copy: tell the old version that this one works, then wait until it has closed.
+    Returns the old version."""
+    m = re.fullmatch(r"(\d{1,10}):(\d+\.\d+\.\d+)", os.environ.pop(UPD_ENV, ""))
+    os.environ.pop("PYINSTALLER_RESET_ENVIRONMENT", None)
+    if not m:
+        return None
+    pid = int(m.group(1))
+    if pid_alive(pid) and COUNTRIES and os.path.isfile(os.path.join(WEB, "index.html")):
+        with open(os.path.join(data_dir(), "update-ready"), "w") as fh:
+            fh.write(str(os.getpid()))
+        end = ticking() + 40
+        while pid_alive(pid) and ticking() < end:
+            time.sleep(0.05)
+    return m.group(2)
 
 
 # --------------------------------------------------------------------------- desktop app (exe): tray, autostart, alerts
@@ -5410,12 +6954,6 @@ def backup_old_data():
                 shutil.copy2(os.path.join(d, n), b)
     except OSError:
         pass
-
-
-def port_free(port):
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.settimeout(0.3)
-        return s.connect_ex(("127.0.0.1", port)) != 0
 
 
 def already_running(port):
@@ -5516,12 +7054,7 @@ class Tray:
 
     def quit(self, *_):
         self.stopped = True
-        try:
-            self.eng.save()
-            self.eng.save_cfg()
-        finally:
-            self.icon.stop()
-            threading.Thread(target=self.srv.shutdown, daemon=True).start()
+        self.icon.stop()      # run() returns, and main() saves and quits
 
     def run(self):
         threading.Thread(target=self.watch_window, daemon=True, name="window-watch").start()
@@ -5540,6 +7073,33 @@ def _fix_console():
             st.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError, OSError):
             pass
+
+
+def stuck_copies():
+    """Names of the other Seed the World / SwarmScope programs that are running (not this one or its launcher)."""
+    mine = {os.getpid(), os.getppid()}
+    return sorted({n for n, pid in running() if n.lower() in ("seedtheworld.exe", "swarmscope.exe") and pid not in mine})
+
+
+def shut_down(eng, srv):
+    """Save and really quit. A normal exit would first wait for every queued ping and name lookup, which can take many
+    minutes: the app looks closed but still holds its port, and the next copy you open can't work."""
+    stop = threading.Timer(10, os._exit, (0,))      # whatever happens below, be gone in 10 seconds
+    stop.daemon = True
+    stop.start()
+    try:
+        srv.server_close()
+        eng.save(True)      # first: qBittorrent may take its time below
+        eng.save_cfg()
+        if eng.upd.stage == "restart":
+            eng.upd.leave_note()
+        elif eng.plus.alt_by_us is True:
+            eng.plus._slow(False)      # nobody would switch it back after we're gone
+            eng.plus.save(light=True)
+    except QbError:
+        pass      # the next start switches it back
+    finally:
+        os._exit(0)
 
 
 def main():
@@ -5564,6 +7124,10 @@ def main():
     use_tray = args.tray or FROZEN
     if use_tray:
         args.quiet = True
+    load_countries()
+    if FROZEN:
+        Handler.keep_files()
+    came_from = updated_from()
     ver = already_running(args.port)
     if ver and args.demo:            # the demo never gets in the way of the real one: it takes the next free port
         args.port = next((p for p in range(args.port + 1, args.port + 40) if port_free(p)), args.port)
@@ -5582,7 +7146,6 @@ def main():
         if not args.no_browser:
             open_dashboard("http://127.0.0.1:%d/" % args.port)
         return
-    load_countries()
 
     home = parse_home(args.home)
     args.cfg, args.cfg_path = {}, None
@@ -5593,7 +7156,7 @@ def main():
         if FROZEN and autostart_get(OLD_RUN_NAME):
             autostart_set(True)      # "Start with Windows" was on: point it at this exe instead of the old one
         args.cfg_path = os.path.join(data_dir(), "config.json")
-        args.cfg = load_json(args.cfg_path, {})
+        args.cfg = load_json(args.cfg_path, {}, keep=True)
         if home:
             args.cfg["home"] = home
         if args.qb_profile:
@@ -5617,21 +7180,27 @@ def main():
         print(GRN + BOLD + BANNER + RST)
 
     src = DemoWorld() if args.demo else QBittorrent(args.qb, args.user, args.password)
-    eng = Engine(src, args)
-    threading.Thread(target=eng.run, daemon=True, name="engine").start()
-    threading.Thread(target=eng.geo_worker, daemon=True, name="geo").start()
-
-    Handler.engine = eng
-    try:
-        srv = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    bind = lambda: DashboardServer(("127.0.0.1", args.port), Handler)
+    try:      # the port first: a copy that can't have it must not touch the saved files either
+        srv = patiently(bind, errors=OSError, secs=20) if came_from else bind()      # the old version only just left it
     except OSError as e:
-        msg = ("Seed the World can't use port %d: another program is using it (%s).\n\n"
+        stuck = stuck_copies()
+        msg = ("Another copy of Seed the World or SwarmScope is still open, but it isn't answering.\n\nPress Ctrl+Shift+Esc "
+               "to open Task Manager, end every %s, then start Seed the World again." % " and ".join(stuck)) if stuck else (
+               "Seed the World can't use port %d: another program is using it (%s).\n\n"
                "Close that program, or start Seed the World with --port and a different number." % (args.port, e))
         if use_tray:
             message_box(msg)
             return
         raise SystemExit(msg)
-    srv.daemon_threads = True
+    eng = Engine(src, args)
+    eng.upd.srv = srv
+    if not args.demo:
+        eng.upd.landed(came_from)
+        eng.upd.start()
+    Handler.engine = eng
+    threading.Thread(target=eng.run, daemon=True, name="engine").start()
+    threading.Thread(target=eng.geo_worker, daemon=True, name="geo").start()
     url = "http://127.0.0.1:%d/" % args.port
     print("%s  Seed the World %s%s  dashboard %s%s%s  ·  %s  ·  Ctrl+C to stop%s" % (
         DIM, WHT, VERSION, CYN, url, DIM, "demo swarm" if args.demo else "qBittorrent " + args.qb, RST))
@@ -5649,14 +7218,16 @@ def main():
         else:
             eng.tray = tray
             threading.Thread(target=srv.serve_forever, daemon=True, name="http").start()
+            threading.Thread(target=eng.upd.say_landed, args=(tray,), daemon=True).start()
             tray.run()
-            return
+            shut_down(eng, srv)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         print("\n" + DIM + "saving…" + RST)
-        eng.save()
-        eng.save_cfg()
+        shut_down(eng, srv)
+    except OSError:      # an update closes it from its own thread, which is still saving and ends the program after
+        time.sleep(15)
 
 
 if __name__ == "__main__":

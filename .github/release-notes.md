@@ -11,12 +11,13 @@ No setup needed: if Seed the World can't reach qBittorrent, it offers to install
 
 ### What's in it
 - **Setup wizard:** installs qBittorrent with winget, turns on its Web UI for this PC only, binds it to your VPN, or uses a qbittorrent.exe you pick
-- **World:** every peer on a 3D globe, map, radar and swarm view, a live terminal, full peer details and a button to see their city in Street View
+- **World:** every peer on a 3D globe, map, radar and swarm view, a live terminal, full peer details and a button to see their city in Street View, on the nearest road that has photos
 - **Globe meter, passport and place of the day:** how much of the world you're sharing with right now, a stamp for every country, and one new place to go and see each day
 - **Search and customize:** find anything with `/`, and change the colours, size and font of almost everything
-- **Security:** VPN kill switch, boot guard, leak test, A–F security grade, port check and tracker privacy audit
+- **Security:** VPN kill switch that checks which way your torrents really go (fixes "exposed" alarms while the VPN was on), one-click lock to your VPN, boot guard, leak test, A–F security grade, port check and tracker privacy audit
 - **Peer Guard:** 0–100 threat scores, auto-ban rules, blocklists, a crawler list and a ban list with notes
 - **Torrents:** health grades, stall doctor, last-seed warnings, piece map and duplicate finder
 - **Automate:** smart seeding, private tracker goals, speed schedule, game mode, disk guard, auto-move, watch folder and RSS
-- **Achievements:** 68 achievements with 330 tiers, up to sharing with 75% of the globe at once, weekly challenges, ranks and a seeder card
+- **Achievements:** 68 achievements with 342 tiers that take months or years to max out, weekly challenges, ranks and a seeder card. Coming from SwarmScope, some tiers lock again because the goals are harder; everything you've counted still counts
+- **Updates:** a new version downloads and installs itself from inside the app with one click, from this version on
 - **Desktop:** its own app window, tray icon, start with Windows, kill switch notifications and phone alerts (ntfy, Discord, Telegram)

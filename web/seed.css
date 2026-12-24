@@ -22,12 +22,11 @@
 .gmbar u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--yellow); border-radius: 1px; } .gmbar em { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--dim); }
 
 /* Street View */
-.sguy { display: block; flex: none; overflow: visible; } .sguy .arm { transform-box: view-box; transform-origin: 30px 30px; } button:hover .sguy .arm, .podc:hover .sguy .arm { animation: wave .5s ease-in-out infinite alternate; }
-@keyframes wave { from { transform: rotate(-8deg); } to { transform: rotate(16deg); } }
+.svic { display: block; flex: none; object-fit: contain; transition: transform .15s; } button:hover:not(:disabled) .svic, .podc:hover .svic { transform: scale(1.08); }
 .svrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
 .svbtn { display: inline-flex; align-items: center; gap: 10px; padding: 6px 14px 6px 10px; border: 1px solid var(--yellow); border-radius: 8px; background: rgb(from var(--yellow) r g b / .1); color: var(--yellow); font-size: 12px; font-weight: 800; letter-spacing: 1px; text-align: left; }
 .svbtn:hover { background: rgb(from var(--yellow) r g b / .2); } .svbtn small { display: block; font-size: 10.5px; font-weight: 400; letter-spacing: 0; color: var(--soft); }
-.svbtn:disabled { cursor: default; border-color: var(--line2); color: var(--dim); background: none; } .svbtn:disabled small { color: var(--dim); } .svbtn:disabled .sguy { filter: grayscale(1); opacity: .5; }
+.svbtn:disabled { cursor: default; border-color: var(--line2); color: var(--dim); background: none; } .svbtn:disabled small { color: var(--dim); } .svbtn:disabled .svic { filter: grayscale(1); opacity: .5; }
 .svnote { font-size: 11px; line-height: 1.5; color: var(--dim); }
 
 /* place of the day */
@@ -67,3 +66,13 @@
 header.h2 #gs { flex-basis: 170px; } header.h5 #gs { min-width: 90px; }
 #v13 { padding: 16px 18px 40px; }
 #ppQ { width: 330px; max-width: 100%; }
+
+/* updates */
+#updBtn { flex-shrink: 0; height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--g); background: rgb(from var(--g) r g b / .12); color: var(--g); font-size: 11px; font-weight: 800; letter-spacing: .5px; font-variant-numeric: tabular-nums; }
+#updBtn[hidden] { display: none; } #updBtn:hover { background: rgb(from var(--g) r g b / .25); } #updBtn.busy { border-color: var(--blue); color: var(--blue); background: rgb(from var(--blue) r g b / .12); }
+.updp { display: flex; align-items: center; gap: 14px; margin-top: 6px; } .updp b { font-size: 30px; min-width: 84px; color: var(--white); font-variant-numeric: tabular-nums; }
+.updp .bar { flex: 1; height: 12px; margin: 0; border-radius: 6px; } .updp .bar i { border-radius: 6px; transition: width .3s linear; } .updp.wait .bar i { animation: updwait 1s ease-in-out infinite alternate; }
+@keyframes updwait { to { opacity: .45; } }
+.updn { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 8px 0 14px; font-size: 12.5px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.upds { display: flex; gap: 6px; margin-bottom: 12px; } .upds span { flex: 1; text-align: center; padding: 5px 4px; border-top: 2px solid var(--line2); color: var(--dim); font-size: 10px; font-weight: 700; letter-spacing: 1px; } .upds .on { border-color: var(--blue); color: var(--white); } .upds .ok { border-color: var(--g); color: var(--g); }
+#updBox a { color: var(--cyan); } #updBox p { line-height: 1.6; } .btn.updgo { padding: 9px 22px; font-size: 13px; border-color: var(--g); background: var(--g); color: #00180c; } .btn.updgo:hover { filter: brightness(1.12); color: #00180c; }

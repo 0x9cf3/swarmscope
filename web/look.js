@@ -166,7 +166,10 @@ function applyLook() {
   if (window.fitSoon) fitSoon();
 }
 function lkSave() { try { localStorage.setItem(LK_KEY, JSON.stringify(LOOK)); } catch (e) {} }
-function lkReset() { LOOK = lkNew(); lkSave(); applyLook(); if (typeof lkDraw === "function") lkDraw(); }
+function lkReset() {
+  LOOK = lkNew(); lkOther = {}; lkSave(); localStorage.removeItem("ss.theme"); document.documentElement.dataset.theme = "netrunner"; applyLook(); lkDraw();
+  document.querySelectorAll("#v12 [data-thm]").forEach((b) => b.classList.toggle("on", b.dataset.thm === "netrunner"));
+}
 document.documentElement.dataset.theme = localStorage.getItem("ss.theme") || "netrunner";
 applyLook();
 // always works, whatever the colours: Ctrl+Shift+0 goes back to the original look
@@ -234,7 +237,8 @@ document.addEventListener("input", (e) => {
   if (!p || t.tagName === "SELECT") return;
   lkSet(p, t.type === "range" ? +t.value : t.value);
   const h = document.querySelector(`[data-lkhex="${p}"]`), x = document.querySelector(`[data-lkdel="${p}"]`), b = document.querySelector("[data-lkpart]");
-  if (h) h.textContent = t.type === "range" ? t.value + "%" : t.value; if (x) x.hidden = false; if (b) b.disabled = false;
+  if (h) h.textContent = t.type === "range" ? t.value + "%" : t.value; if (x) x.hidden = false; if (b) b.disabled = !lkChanged(lkSel);
+  const tab = document.querySelector(`#lkBox [data-lksel="${lkSel}"]`); if (tab) tab.textContent = tab.textContent.replace(/ •$/, "") + (lkChanged(lkSel) ? " •" : "");
   $("lkNote").innerHTML = lkNote();
 });
 document.addEventListener("change", (e) => {
@@ -245,7 +249,7 @@ document.addEventListener("click", (e) => {
   const at = (a) => e.target.closest && e.target.closest(`[${a}]`); let x;
   if ((x = at("data-lksel"))) { lkSel = x.dataset.lksel; return lkDraw(); }
   if ((x = at("data-lkdel"))) { lkSet(x.dataset.lkdel, null); return lkDraw(); }
-  if (at("data-lkreset")) { if (confirm("Put every colour, size and font back to the original?")) lkReset(); return; }
+  if (at("data-lkreset")) { if (confirm("Put every colour, size, font and the theme back to the original?")) lkReset(); return; }
   if ((x = at("data-lkpart")) && !x.disabled) {
     if (lkSel === "all") { LOOK.c = {}; LOOK.font = ""; LOOK.size = 100; delete lkOther.font; } else if (lkSel === "globe") { LOOK.globe = {}; LOOK.show = {}; } else { delete LOOK.parts[lkSel]; delete lkOther["parts." + lkSel + ".f"]; }
     applyLook(); lkSave(); return lkDraw();

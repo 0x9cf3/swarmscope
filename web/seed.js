@@ -12,42 +12,47 @@ async function loadPlaces() { if (plBusy) return; plBusy = true; const d = await
 const seenIt = (city, cc) => !!PL && !!city && PL.sights.includes(city + "|" + cc);
 function openBox(html) { achOpen = null; $("modalBox").innerHTML = `<button class="x" onclick="closeModal()" aria-label="Close">✕</button>` + html; $("modalBox").scrollTop = 0; $("modal").classList.add("on"); }
 
-// ------------------------------------------------------------------ the yellow one: our own little seedling
-function seedGuy(w = 26) {
-  return `<svg class="sguy" width="${w}" height="${Math.round(w * 1.3)}" viewBox="0 0 40 52" aria-hidden="true"><path d="M20 10.500C19.800 5.500 17 2.600 11.800 2.200c.2 5 3 8 8.200 8.300z" fill="#57dd8d"/><path d="M20 10.500c.3-4.300 3-6.900 7.800-7-.3 4.400-3 6.900-7.800 7z" fill="#2fb565"/><path d="M20 9.500V15" stroke="#2fb565" stroke-width="2.200" stroke-linecap="round"/>
-    <path class="arm" d="M30 30c4.200-1.200 6.200-5 6.600-9.600" stroke="#eeb000" stroke-width="4.400" stroke-linecap="round" fill="none"/><path d="M10 30c-3.600 1.400-5.400 4.400-5.800 8" stroke="#eeb000" stroke-width="4.400" stroke-linecap="round" fill="none"/>
-    <path d="M15.300 44v5M24.700 44v5" stroke="#d99a00" stroke-width="4.800" stroke-linecap="round"/><path d="M20 13c8 4 12.300 10.200 12.300 18C32.300 39.500 27 45.500 20 45.500S7.700 39.500 7.700 31C7.700 23.200 12 17 20 13z" fill="#ffd23f" stroke="#c98d00" stroke-width="1.200"/>
-    <circle cx="15.800" cy="29" r="1.900" fill="#3a2900"/><circle cx="24.200" cy="29" r="1.900" fill="#3a2900"/><path d="M15.600 34.200c2.500 2.700 6.300 2.700 8.800 0" stroke="#3a2900" stroke-width="1.700" stroke-linecap="round" fill="none"/></svg>`;
-}
+// ------------------------------------------------------------------ the Street View icon
+const svIcon = (w = 26) => `<img class="svic" src="/streetview.png" width="${w}" height="${w}" alt="" draggable="false">`;
 const SEE = (kind, x, pod) => ` data-see="${kind}" data-lat="${x.lat}" data-lon="${x.lon}" data-city="${esc(x.city || "")}" data-cc="${esc(x.cc || "")}"${pod ? ' data-podday="1"' : ""}`;
+let svNow = null;   // the click being handled, or the last one: the details panel redraws itself every second or two and must keep showing it
+const svKey = (kind, lat, lon) => `${kind}|${+lat}|${+lon}`;
+const svSays = (kind, x) => svNow && svNow.key === svKey(kind, x.lat, x.lon) && Date.now() < svNow.till ? svNow : null;
 function svButtons(x, pod) {   // the two ways to look at a city
-  return `<div class="svrow"><button class="svbtn"${SEE("street", x, pod)}${TT("Open in Street View", `Opens Google Street View around ${x.city} in your browser. Google gets the coordinates when you click, nothing before that.`)}>${seedGuy(30)}<span>OPEN IN STREET VIEW<small>${esc(x.city)}${x.country || x.co ? ", " + esc(x.country || x.co) : ""}</small></span></button>
-    <button class="btn"${SEE("map", x, pod)}${TT("From above", "Google's satellite map of the same area. Use it where Google has no street photos.")}>🛰 FROM ABOVE</button></div>`;
+  const st = svSays("street", x), busy = svNow && svNow.busy ? " disabled" : "";
+  return `<div class="svrow"><button class="svbtn"${busy}${SEE("street", x, pod)}${TT("Open in Street View", `Opens Google Street View on the nearest road to ${x.city} that has photos, in your browser. Google gets the coordinates when you click, nothing before that.`)}>${svIcon(30)}<span>OPEN IN STREET VIEW<small>${st ? esc(st.text) : esc(x.city) + (x.country || x.co ? ", " + esc(x.country || x.co) : "")}</small></span></button>
+    <button class="btn"${busy}${SEE("map", x, pod)}${TT("From above", "Google's satellite map of the same area.")}>🛰 FROM ABOVE</button></div>`;
 }
 /** Street View block in a connection's advanced details */
 function svPeer(p) {
-  if (p.lat == null || p.approx || !p.city) return `<div class="sec2 svbox"><div class="svrow"><button class="svbtn" disabled>${seedGuy(30)}<span>OPEN IN STREET VIEW<small>no city known for this one</small></span></button>
+  if (p.lat == null || p.approx || !p.city) return `<div class="sec2 svbox"><div class="svrow"><button class="svbtn" disabled>${svIcon(30)}<span>OPEN IN STREET VIEW<small>no city known for this one</small></span></button>
     ${p.lat != null && p.cc ? `<button class="btn"${SEE("country", { lat: p.lat, lon: p.lon, cc: p.cc })}>🛰 ${esc((p.co || p.cc).toUpperCase())} FROM ABOVE</button>` : ""}</div>
     <div class="svnote">Only the country is known for this address${p.lat == null ? ", or it hasn't been looked up yet" : ""}, so there's no street to show.</div></div>`;
   const srv = p.prx ? "This is a VPN or proxy address: you'll see the city its server is in, which may be far from the person." : p.dc ? "This address is in a datacenter: you'll see the city the server is in." : "";
-  return `<div class="sec2 svbox">${svButtons(p)}<div class="svnote">${srv ? `<span class="l-y">${srv}</span> ` : ""}Shows the area, not their home: an IP address only points to a city, sometimes the wrong one. Black screen? Google has no photos there, so look from above.${seenIt(p.city, p.cc) ? ` <span class="l-g">✔ You've seen ${esc(p.city)}.</span>` : ""}</div></div>`;
+  return `<div class="sec2 svbox">${svButtons(p)}<div class="svnote">${srv ? `<span class="l-y">${srv}</span> ` : ""}Shows the area, not their home: an IP address only points to a city, sometimes the wrong one. It opens on the nearest road with street photos.${seenIt(p.city, p.cc) ? ` <span class="l-g">✔ You've seen ${esc(p.city)}.</span>` : ""}</div></div>`;
 }
 document.addEventListener("click", async (e) => {
   const b = e.target.closest && e.target.closest("[data-see]"); if (!b || b.disabled) return;
   e.stopPropagation(); hideTip();
-  const d = b.dataset, small = b.querySelector("small"); if (small) small.textContent = "opening in your browser…";
+  if (svNow && svNow.busy) return;      // one click, one tab
+  const d = b.dataset, key = svKey(d.see, d.lat, d.lon), was = (b.querySelector("small") || {}).textContent;
+  const all = () => [...document.querySelectorAll("[data-see]")], say = (t) => all().forEach((x) => { const m = x.querySelector("small"); if (m && svKey(x.dataset.see, x.dataset.lat, x.dataset.lon) === key) m.textContent = t; });
+  svNow = { key, busy: true, till: Date.now() + 60000, text: d.see === "street" ? "finding the nearest road…" : "opening in your browser…" };
+  all().forEach((x) => { x.disabled = true; }); say(svNow.text);
   const r = await ppost({ action: "see", kind: d.see, lat: +d.lat, lon: +d.lon, city: d.city, cc: d.cc, pod: !!d.podday });
-  if (r.error) return pnote("STREET VIEW", r.error);
+  svNow.busy = false; all().forEach((x) => { x.disabled = false; });
+  if (r.error) { svNow = null; say(was); return pnote("STREET VIEW", r.error); }
+  svNow.text = r.km >= 1 ? `opened · ${Math.round(r.km)} km from the city centre` : "opened in your browser"; svNow.till = Date.now() + 8000; say(svNow.text);
+  if (r.note) pnote("STREET VIEW", r.note);
   if (!r.opened) window.open(r.url, "_blank", "noopener");
   await loadPlaces(); if (view === 13) renderPass();
-  if ($("podBox")) podOpen(); else if (small && small.isConnected) small.textContent = "opened in your browser";
+  if ($("podBox")) podOpen();
 }, true);
 
 // ------------------------------------------------------------------ how much of the globe you're sharing with, live
-const nextGlobe = (best) => { const n = Math.floor((best + 1e-9) / 5) * 5 + 5; return n > 75 ? null : n; };
 function renderMeter(s) {
   const g = s.globe, el = $("gmeter"); if (!g || held) return;
-  const best = Math.max(g.best || 0, g.pct), nx = nextGlobe(best), pl = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+  const best = Math.max(g.best || 0, g.pct), nx = g.next, pl = (n, a, b) => `${n} ${n === 1 ? a : b}`;
   const html = `<span class="gm1"><b>${g.pct.toFixed(1)}%</b> OF THE GLOBE</span><span class="gmbar"><i style="width:${Math.min(100, g.pct)}%"></i>${best ? `<u style="left:${Math.min(99.5, best)}%"></u>` : ""}${nx ? `<em style="left:${nx}%"></em>` : ""}</span>
     <span class="gm2">${g.cc.length ? `${pl(g.cc.length, "country", "countries")} on ${pl(g.ct, "continent", "continents")}` : "nothing moving right now"}</span>
     <span class="gm2">record ${best.toFixed(1)}%${nx ? ` · next goal ${nx}%` : " · every goal reached"}</span>`;
@@ -69,12 +74,12 @@ function podCard() {
   const p = S && S.pod, t = PL && PL.today;
   if (!p) return `<div class="rc"><div class="rh">PLACE OF THE DAY</div><div class="l-d" style="font-size:11px">Somewhere you've shared with shows up here once a city is known.</div></div>`;
   return `<div class="rc podc" data-pod><div class="rh">PLACE OF THE DAY<span>${p.streak ? `${p.streak} day${p.streak === 1 ? "" : "s"} in a row` : "open ›"}</span></div>
-    <div class="podr">${seedGuy(26)}<div><b>${esc(p.city)}</b><div class="l-d">${esc(p.country)}</div></div>${t && t.city === p.city && !p.seen ? `<button class="btn yel"${SEE("street", t, true)}>GO SEE IT</button>` : p.seen ? `<span class="l-g">✔ seen</span>` : ""}</div></div>`;
+    <div class="podr">${svIcon(26)}<div><b>${esc(p.city)}</b><div class="l-d">${esc(p.country)}</div></div>${t && t.city === p.city && !p.seen ? `<button class="btn yel"${SEE("street", t, true)}>GO SEE IT</button>` : p.seen ? `<span class="l-g">✔ seen</span>` : ""}</div></div>`;
 }
 function podOpen() {
   const p = PL && PL.today; if (!p) return loadPlaces().then(() => PL && PL.today ? podOpen() : pnote("PLACE OF THE DAY", "Nothing to show yet. It needs one city you've shared with."));
   const time = HOURS(p), row = (k, v) => v ? `<div>${k}</div><div>${v}</div>` : "";
-  openBox(`<div id="podBox"><div class="mhead">${seedGuy(58)}<div><div class="l-d" style="font-size:10.5px;letter-spacing:2px">PLACE OF THE DAY · ${esc(p.day)}</div><div class="rank-n" style="font-size:26px">${esc(p.city)}</div><div class="l-c">${esc([p.region !== p.city ? p.region : "", p.country].filter(Boolean).join(", "))}</div></div></div>
+  openBox(`<div id="podBox"><div class="mhead">${svIcon(58)}<div><div class="l-d" style="font-size:10.5px;letter-spacing:2px">PLACE OF THE DAY · ${esc(p.day)}</div><div class="rank-n" style="font-size:26px">${esc(p.city)}</div><div class="l-c">${esc([p.region !== p.city ? p.region : "", p.country].filter(Boolean).join(", "))}</div></div></div>
     <div class="kv" style="margin-bottom:14px">${row("there right now", time && `<b>${esc(time)}</b>`)}${row("from you", p.dist != null ? km(p.dist) : "")}${row("you know it from", p.shared ? "sharing data with someone there" : "a connection with someone there")}${row("connected now", p.now ? `${p.now} peer${p.now === 1 ? "" : "s"} in this city` : "")}</div>
     ${svButtons(p, true)}<div class="svrow"><button class="btn" data-fly="${p.lat},${p.lon}">◎ SHOW ON THE GLOBE</button></div>
     <div class="note">${p.seen ? `<span class="l-g">✔ You went to look today.</span> ` : ""}${PL.streak ? `${PL.streak} day${PL.streak === 1 ? "" : "s"} in a row, best ${PL.best}. ` : ""}A new place every day, picked from the cities you've shared with. Go before midnight to keep the days in a row going.</div>
@@ -94,7 +99,7 @@ function renderPass() {
   const F = { all: () => true, got: (c) => c.s, miss: (c) => !c.s, now: (c) => live.has(c.cc), unseen: (c) => c.s && c.s.city && !seen(c) };
   const list = all.filter((c) => hit(c) && F[ppShow](c)), got = all.filter((c) => c.s), conts = new Set(got.map((c) => c.ct).filter((c) => CONT.includes(c)));
   const stamp = (c) => { const h = hash01(c.cc + "stamp"), s = c.s;
-    return `<button class="stamp k${Math.floor(h * 3)}${live.has(c.cc) ? " now" : ""}" data-stamp="${c.cc}" style="--ink:${inkOf(c.ct, "stamps")};--rot:${((hash01(c.cc) - .5) * 4).toFixed(1)}deg"><span class="cc">${c.cc}</span><b>${esc(c.n)}</b><span class="ci">${esc(s.city || "somewhere")}</span><span class="dt">${fmtDT(s.t).slice(0, 10)} · #${s.n}</span>${seen(c) ? `<span class="sn" title="You've seen it in Street View">${seedGuy(15)}</span>` : ""}</button>`; };
+    return `<button class="stamp k${Math.floor(h * 3)}${live.has(c.cc) ? " now" : ""}" data-stamp="${c.cc}" style="--ink:${inkOf(c.ct, "stamps")};--rot:${((hash01(c.cc) - .5) * 4).toFixed(1)}deg"><span class="cc">${c.cc}</span><b>${esc(c.n)}</b><span class="ci">${esc(s.city || "somewhere")}</span><span class="dt">${fmtDT(s.t).slice(0, 10)} · #${s.n}</span>${seen(c) ? `<span class="sn" title="You've seen it in Street View">${svIcon(15)}</span>` : ""}</button>`; };
   const miss = (cs) => cs.sort((a, b) => a.n.localeCompare(b.n)).length ? `<div class="ppmiss"><span class="l-d">still to reach (${cs.length}):</span>${cs.map((c) => `<button data-stamp="${c.cc}">${esc(c.n)}</button>`).join("")}</div>` : "";
   let body;
   if (!list.length) body = `<p class="l-d" style="margin-top:18px">${q ? `Nothing in your passport matches "${esc(ppQ)}".` : ppShow === "now" ? "No data is moving right now." : ppShow === "unseen" ? "You've seen every stamped city in Street View." : ppShow === "miss" ? "Nothing left to reach. You've shared with the whole world." : "No stamps yet. You get one the first time you connect with someone in a new country."}</p>`;
@@ -102,7 +107,7 @@ function renderPass() {
   else body = CONT.concat("Islands and elsewhere").map((ct) => { const cs = list.filter((c) => c.ct === ct), of = all.filter((c) => c.ct === ct), n = of.filter((c) => c.s).length; if (!cs.length) return "";
     return `<h3 class="sect">${ct.toUpperCase()} <span class="l-d" style="letter-spacing:0;font-weight:400">· ${n} of ${of.length} countries · ${(of.filter((c) => c.s).reduce((a, c) => a + c.km2, 0) / (of.reduce((a, c) => a + c.km2, 0) || 1) * 100).toFixed(0)}% of its land</span></h3><div class="stamps">${cs.filter((c) => c.s).sort((a, b) => a.n.localeCompare(b.n)).map(stamp).join("")}</div>${miss(cs.filter((c) => !c.s))}`; }).join("");
   const chip = (k, t, cur, a) => `<button class="chip${k === cur ? " on" : ""}" data-${a}="${k}">${t}</button>`;
-  redraw($("v13"), `<div class="ppcover"><div class="ppem">${seedGuy(44)}</div><div class="ppt"><div class="l-d">SEED THE WORLD</div><b>PASSPORT</b><div class="l-d">a stamp for every country you've connected with</div></div>
+  redraw($("v13"), `<div class="ppcover"><div class="ppem">${svIcon(44)}</div><div class="ppt"><div class="l-d">SEED THE WORLD</div><b>PASSPORT</b><div class="l-d">a stamp for every country you've connected with</div></div>
       <div class="pps"><div><b>${got.length}</b><span>OF ${all.length} COUNTRIES</span></div><div><b>${conts.size}</b><span>OF 6 CONTINENTS</span></div><div><b>${(got.reduce((a, c) => a + c.km2, 0) / kmAll * 100).toFixed(1)}%</b><span>OF ALL LAND, SO FAR</span></div><div><b>${PL.sights.length}</b><span>PLACE${PL.sights.length === 1 ? "" : "S"} SEEN</span></div></div></div>
     <div class="toolbar" style="margin-top:12px"><input id="ppQ" placeholder="search country, city, client, torrent…" value="${esc(ppQ)}" aria-label="Search your passport">${chip("all", "ALL", ppShow, "pps")}${chip("got", "STAMPED", ppShow, "pps")}${chip("miss", "MISSING", ppShow, "pps")}${chip("now", "SHARING NOW", ppShow, "pps")}${chip("unseen", "NOT SEEN YET", ppShow, "pps")}
       <span style="margin-left:auto"></span>${chip("cont", "BY CONTINENT", ppSort, "ppo")}${chip("new", "NEWEST FIRST", ppSort, "ppo")}</div>
@@ -172,11 +177,11 @@ function gsFind(q) {
   if (achData) group("ACHIEVEMENTS", achData.families.map((f) => ({ t: f.name, d: f.got ? `${f.tiers[f.got - 1].name} · ${f.got} / ${f.tiers.length}` : "not yet", k: f.cat + " " + f.how + " " + f.tiers.map((t) => t.desc).join(" ") + " achievement", go: () => openAch(f.id) })), 5, (x) => { achTab = "all"; achQ = x; achCat = "ALL"; achShow = "all"; jump(7); if (achData) renderAch(); });
   if (PL) { const st = Object.fromEntries(PL.stamps.map((s) => [s.cc, s])); group("COUNTRIES", PL.countries.map((c) => ({ t: c.n, d: (aggAll[c.cc] ? aggAll[c.cc] + " connected · " : "") + (st[c.cc] ? "stamp #" + st[c.cc].n : "no stamp yet"), k: c.cc + " " + (c.ct || "") + " " + ((st[c.cc] || {}).city || "") + " country", go: () => stampOpen(c.cc) })), 5, (x) => { ppQ = x; ppShow = "all"; jump(13); renderPass(); }); }
   if (S) { group("PEERS", S.peers.map((p) => ({ t: `${p.ip}:${p.port}`, d: [p.city, p.co || p.cc].filter(Boolean).join(", ") + " · " + p.cl, k: [p.host, p.city, p.co, p.cc, p.isp, p.asn, p.cl, "peer"].join(" "), go: () => openPeer(p.h, p.k) })), 5, (x) => { jump(5); pSearch = x.toLowerCase(); $("pSearch").value = x; renderPeersView(); });
-    group("TORRENTS", S.torrents.map((t) => ({ t: t.name, d: `${(t.pg * 100).toFixed(0)}% · ${t.peers} peers`, k: "torrent " + (t.state || ""), go: () => { tOpen.add(t.h); jump(10); const w = (n) => { const c = document.querySelector(`#v10 [data-th="${CSS.escape(t.h)}"]`); if (c) { c.scrollIntoView({ block: "center" }); c.classList.add("found"); if (!tPieces[t.h]) pget("pieces", "&h=" + encodeURIComponent(t.h)).then((p) => { tPieces[t.h] = p && p.b ? p : { n: 0, have: 0, b: [] }; renderTor(); }); } else if (n) setTimeout(() => w(n - 1), 100); }; w(40); } })), 5); }
+    group("TORRENTS", S.torrents.map((t) => ({ t: t.name, d: `${donePc(t.pg)}% · ${t.peers} peers`, k: "torrent " + (t.state || ""), go: () => { tOpen.add(t.h); jump(10); const w = (n) => { const c = document.querySelector(`#v10 [data-th="${CSS.escape(t.h)}"]`); if (c) { c.scrollIntoView({ block: "center" }); c.classList.add("found"); if (!tPieces[t.h]) pget("pieces", "&h=" + encodeURIComponent(t.h)).then((p) => { tPieces[t.h] = p && p.b ? p : { n: 0, have: 0, b: [] }; renderTor(); }); } else if (n) setTimeout(() => w(n - 1), 100); }; w(40); } })), 5); }
   if (PX.guard) { group("BANNED", PX.guard.bans.map((b) => ({ t: b.ip, d: b.reason || "", k: [b.cl, b.cc, b.isp, b.note, b.src, "ban banned"].join(" "), go: () => { gBanQ = b.ip; jump(9, "BAN LIST"); if (view === 9 && PX.guard) renderGuard(); } })), 4, (x) => { gBanQ = x; jump(9, "BAN LIST"); renderGuard(); });
     group("YOUR RULES", PX.guard.rules.map((r) => ({ t: r.name, d: r.on ? "on" : "off", k: "rule guard ban", go: () => jump(9, "RULES") })), 4); }
-  group("DO", [["Place of the day", "see today's place street view", podOpen], ["Show or hide the terminal", "log live wire", toggleTerm], ["Show or hide the side panel", "rail world", () => { if (view > 4) setView(wmode); toggleRail(); }],
-    [achMute ? "Turn achievement pop-ups on" : "Turn achievement pop-ups off", "bell mute sound notifications", () => $("bellBtn").click()], ["Reset the whole look", "customize colours font size original default", () => { if (confirm("Put every colour, size and font back to the original?")) lkReset(); }], ["Show every peer again", "clear focus filter", () => dropFX()]]
+  group("DO", [["Place of the day", "see today's place street view", podOpen], ["Show or hide the terminal", "log live wire", toggleTerm], ["Show or hide the side panel", "rail world", toggleRail],
+    [achMute ? "Turn achievement pop-ups on" : "Turn achievement pop-ups off", "bell mute sound notifications", () => $("bellBtn").click()], ["Reset the whole look", "customize colours font size original default", () => { if (confirm("Put every colour, size, font and the theme back to the original?")) lkReset(); }], ["Show every peer again", "clear focus filter", () => dropFX()], ["Look for a new version", "update updates upgrade check version download release", () => { jump(12, "UPDATES"); updDo("check"); }]]
     .map(([t, k, go]) => ({ t, k, d: "", go })), 3);
   return groups.sort((a, b) => b.top - a.top);
 }
@@ -221,7 +226,9 @@ function fitSteps(el, cls, over) { el.classList.remove(...cls); for (const c of 
 function fitAll() {
   const hd = document.querySelector("header"), nav = $("tabs"), wm = $("wmodes"), lg = $("legend");
   fitSteps(hd, ["h1", "h2", "h3", "h4", "h5", "h6"], () => $("ksPill").getBoundingClientRect().right > hd.getBoundingClientRect().right - 8);
-  fitSteps(nav, ["t1", "t2", "t3", "t4"], () => nav.scrollWidth > nav.clientWidth + 1);
+  const hint = $("keyHint");      // a few letters of it help nobody: all or most of the text, or none
+  fitSteps(nav, ["t1", "t2", "t3", "t4"], () => nav.scrollWidth > nav.clientWidth + 1 || $("railBtn").getBoundingClientRect().right > nav.getBoundingClientRect().right + 1
+    || hint.offsetParent && hint.clientWidth < Math.min(240, hint.scrollWidth));
   if (view > 4) return;
   fitSteps(wm, ["m1"], () => wm.offsetHeight > wm.firstElementChild.getBoundingClientRect().height * 1.9);
   const v = $("view").getBoundingClientRect(), gm = $("gmeter"), right = $("rail").offsetWidth ? $("rail").getBoundingClientRect().left : v.right;

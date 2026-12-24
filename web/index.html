@@ -47,13 +47,15 @@ header { display: flex; align-items: center; gap: 16px; height: 46px; padding: 0
 .tm .m { color: var(--dim); font-size: 11px; display: flex; gap: 12px; margin-top: 3px; }
 .bar { height: 3px; background: var(--track); border-radius: 2px; margin-top: 4px; overflow: hidden; } .bar i { display: block; height: 100%; background: var(--g); }
 .hstats { display: flex; gap: 16px; align-items: baseline; white-space: nowrap; font-size: 10.5px; color: var(--dim); letter-spacing: .5px; }
+.hsp { display: grid; grid-template-columns: auto auto; column-gap: 16px; } #hPg { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; line-height: 13px; } #hPg[hidden] { display: none; }
+#hPg .bar { flex: 1; margin: 0; } #hPg.done .bar i { background: var(--yellow); } .hstats #hPg b { font-size: 11px; color: var(--g); } .hstats #hPg.done b { color: var(--yellow); }
 .hstats b { font-size: 15px; letter-spacing: 0; } .dn { color: var(--blue); } .up { color: var(--orange); }
 #clock { color: var(--white); font-size: 13px; }
 #ksPill, .brand, #pill { flex-shrink: 0; } #torBtn { min-width: 200px; }
 /* fitAll() adds these one at a time until the bar fits, whatever the window and text size. The kill switch never goes. */
 header.h1 .h-dht, header.h1 #clock, header.h2 .h-peers, header.h3 #pill:not(.err), header.h4 #lwBtn span, header.h5 .hstats, header.h6 .brand { display: none; }
 header.h1 { gap: 12px; } header.h2 #torBtn { min-width: 140px; } header.h6 #torBtn { min-width: 60px; }
-nav.t1 .navr > span { display: none; } nav.t2 .tab { padding: 0 10px; letter-spacing: 1px; } nav.t3 .tab { padding: 0 7px; letter-spacing: .3px; } nav.t4 .tab b { display: none; }
+nav.t1 .navr > span, nav.t2 .ntogs kbd, nav.t3 .ntogs b { display: none; } nav.t2 .tab { padding: 0 10px; letter-spacing: 1px; } nav.t3 .tab { padding: 0 7px; letter-spacing: .3px; } nav.t4 .tab b { display: none; }
 @keyframes blink { 50% { opacity: .55; } }
 nav#tabs { display: flex; align-items: stretch; gap: 2px; height: 36px; padding: 0 10px; overflow-x: auto; overflow-y: hidden; }
 .tab { position: relative; padding: 0 14px; color: var(--soft); font-weight: 700; letter-spacing: 1.5px; font-size: 11px; white-space: nowrap; border-radius: 7px 7px 0 0; }
@@ -67,8 +69,10 @@ nav#tabs { display: flex; align-items: stretch; gap: 2px; height: 36px; padding:
 #bellBtn.mute { color: var(--dim); border-color: rgba(93,127,142,.35); background: none; } #bellBtn.mute:hover { color: var(--white); }
 #bellBtn svg { width: 15px; height: 15px; }
 .navr > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; } #bellBtn { flex-shrink: 0; }
-nav.t4 .navr { background: var(--chrome); } .navr { position: sticky; right: -10px; min-width: 0; margin-left: auto; display: flex; align-items: center; gap: 12px; font-size: 10.5px; color: var(--faint); white-space: nowrap; padding-left: 12px; }
-#lwTog kbd { font: inherit; font-weight: 400; opacity: .5; margin-left: 6px; font-size: 10px; }
+nav.t4 .navr { background: var(--chrome); flex-shrink: 0; } .navr { position: sticky; right: -10px; min-width: 0; margin-left: auto; display: flex; align-items: center; gap: 12px; font-size: 10.5px; color: var(--faint); white-space: nowrap; padding-left: 12px; }
+.ntogs { display: flex; gap: 4px; flex-shrink: 0; } .ntogs button { height: 26px; padding: 0 10px; border-radius: 6px; font-size: 11px; font-weight: 800; letter-spacing: 1.2px; color: var(--dim); border: 1px solid rgb(from var(--g) r g b / .2); white-space: nowrap; }
+.ntogs button:hover { color: var(--white); } .ntogs button.on { color: var(--ong); background: var(--g); border-color: var(--g); }
+.ntogs b { font-weight: inherit; margin-left: 6px; } .ntogs kbd { font: inherit; font-weight: 400; opacity: .55; margin-left: 6px; font-size: 10px; }
 /* live wire switch next to the logo */
 .lwctl { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 #lwBtn { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px 0 7px; border-radius: 13px; border: 1px solid rgb(from var(--g) r g b / .25);
@@ -265,7 +269,6 @@ td.r, th.r { text-align: right; }
 #wmodes button { padding: 4px 12px; font-size: 11px; font-weight: 800; letter-spacing: 1.5px; color: var(--dim); border-radius: 6px; white-space: nowrap; }
 #wmodes button:hover { color: var(--white); } #wmodes button.on { color: var(--ong); background: var(--g); }
 #wmodes button kbd { font: inherit; font-weight: 400; opacity: .5; margin-left: 6px; font-size: 10px; }
-#wmodes .sep { width: 1px; background: rgb(from var(--g) r g b / .15); margin: 3px 4px; }
 #rail { position: absolute; top: 0; right: 0; bottom: 0; width: var(--railw); overflow-y: auto; padding: 10px 10px 10px 0; display: none; z-index: 5; }
 #view.world #rail { display: block; } #view.world.norail #rail { display: none; }
 #view.world:not(.norail) #cv { width: calc(100% - var(--railw)); }
@@ -402,8 +405,8 @@ td.r, th.r { text-align: right; }
   <button id="torBtn" title="Choose which torrent to inspect">…</button>
   <label id="gs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg><input id="gsIn" type="text" placeholder="Search anything" aria-label="Search the app" autocomplete="off" spellcheck="false"><kbd>/</kbd></label>
   <div class="hstats">
-    <span>DOWN <b class="dn" id="hDn">—</b></span>
-    <span>UP <b class="up" id="hUp">—</b></span>
+    <div class="hsp"><span>DOWN <b class="dn" id="hDn">—</b></span><span>UP <b class="up" id="hUp">—</b></span>
+      <div id="hPg" hidden><div class="bar"><i></i></div><b></b></div></div>
     <span class="h-peers">PEERS <b id="hPeers" style="color:var(--white)">—</b></span>
     <span class="h-dht">DHT <b id="hDht" style="color:var(--white)">—</b></span>
     <span id="clock">--:--:--</span>
@@ -418,7 +421,8 @@ td.r, th.r { text-align: right; }
   <button class="tab" data-v="10"><b>5</b>TORRENTS</button><button class="tab" data-v="11"><b>6</b>AUTOMATE</button>
   <button class="tab" data-v="7"><b>7</b>ACHIEVEMENTS</button><button class="tab" data-v="8"><b>8</b>STATS</button>
   <button class="tab" data-v="12"><b>9</b>SETTINGS</button><button class="tab" data-v="13"><b>V</b>PASSPORT</button>
-  <div class="navr"><button id="bellBtn"></button><span>/ search · 1–9 and V tabs · G M R S world · T terminal · Esc close</span></div>
+  <div class="navr"><span id="keyHint">/ search · 1–9 and V tabs · G M R S world · T terminal · Esc close</span><button id="updBtn" hidden></button><button id="bellBtn"></button>
+    <div class="ntogs"><button id="lwTog" title="Show or hide the terminal (T)">▤<b>TERMINAL</b><kbd>T</kbd></button><button id="railBtn" title="Show or hide the World tab's side panel (P)">▥<b>PANEL</b><kbd>P</kbd></button></div></div>
 </nav>
 <div class="fbar" id="fbar"></div>
 </div>
@@ -435,7 +439,7 @@ td.r, th.r { text-align: right; }
   </section>
   <div id="view">
     <canvas id="cv"></canvas>
-    <div id="wmodes"><button data-wm="4">◍ GLOBE<kbd>G</kbd></button><button data-wm="2">▭ MAP<kbd>M</kbd></button><button data-wm="1">◎ RADAR<kbd>R</kbd></button><button data-wm="3">✺ SWARM<kbd>S</kbd></button><span class="sep"></span><button id="lwTog" title="Show or hide the terminal (T)">▤ TERMINAL<kbd>T</kbd></button><button id="railBtn" title="Show or hide the side panel (P)">▥ PANEL<kbd>P</kbd></button></div>
+    <div id="wmodes"><button data-wm="4">◍ GLOBE<kbd>G</kbd></button><button data-wm="2">▭ MAP<kbd>M</kbd></button><button data-wm="1">◎ RADAR<kbd>R</kbd></button><button data-wm="3">✺ SWARM<kbd>S</kbd></button></div>
     <aside id="rail"></aside>
     <div class="hview" id="v5"></div>
     <div class="hview" id="v6"></div>
@@ -494,13 +498,33 @@ let held = false;                // a mouse button is down: don't redraw what's 
 addEventListener("pointerdown", () => { held = true; }, true);
 for (const ev of ["pointerup", "pointercancel", "blur", "change"]) addEventListener(ev, () => setTimeout(() => { held = false; }, 0), true);
 addEventListener("pointermove", (e) => { if (held && !e.buttons) held = false; }, true);   // a drop-down list can swallow the release
-/** Redraw a view, but only if something changed, keeping the scroll position and whatever is being typed. */
-function redraw(el, html) {
-  if (el._html === html && el.firstChild) return; if (held) return;
-  const a = document.activeElement, id = a && el.contains(a) && a.id, at = id && a.selectionStart, sc = el.scrollTop;
-  el._html = html; el.innerHTML = html; el.scrollTop = sc;
-  if (id && $(id)) { $(id).focus(); try { $(id).setSelectionRange(at, at); } catch (e) {} }
+/** Wait until the mouse button is up: a redraw between the press and the release loses the click. */
+const calm = async () => { while (held) await new Promise((r) => setTimeout(r, 40)); };
+let markT = 0, pickT = 0;        // when text was last selected, and when a drop-down list was last opened
+document.addEventListener("selectionchange", () => { markT = Date.now(); });
+addEventListener("pointerdown", (e) => { markT = 0; if (e.target.tagName === "SELECT") pickT = Date.now(); }, true);
+document.addEventListener("change", (e) => { if (e.target.tagName === "SELECT") pickT = 0; }, true);
+/** Someone is selecting text in here to copy it, or choosing from a list: refresh it a little later (20 s at most). */
+function inUse(el) {
+  const s = getSelection(), a = document.activeElement, now = Date.now();
+  return !!s && !s.isCollapsed && now - markT < 20000 && el.contains(s.anchorNode) || !!a && a.tagName === "SELECT" && el.contains(a) && now - pickT < 20000;
 }
+/** Put new content in a view and keep what the person was doing in it: scroll positions, opened sections, the cursor, and
+ *  what's typed in boxes marked data-keep. */
+function put(el, html) {
+  const q = (s) => [...el.querySelectorAll(s)], BOX = ".twrap, .klog, .iph, .tl, .secthr, pre", a = document.activeElement, id = a && el.contains(a) && a.id;
+  const from = id && a.selectionStart, to = id && a.selectionEnd, sc = el.scrollTop, boxes = q(BOX).map((x) => [x.scrollTop, x.scrollLeft]);
+  const open = q("details").map((x) => x.open), typed = q("[data-keep]").map((x) => [x.id ? "#" + x.id : "." + x.classList[0], x.type === "checkbox" ? x.checked : x.value]);
+  el._html = html; el.innerHTML = html;
+  const b2 = q(BOX), d2 = q("details");
+  if (b2.length === boxes.length) b2.forEach((x, i) => { if (boxes[i][0]) x.scrollTop = boxes[i][0]; if (boxes[i][1]) x.scrollLeft = boxes[i][1]; });
+  if (d2.length === open.length) d2.forEach((x, i) => { if (x.open !== open[i]) x.open = open[i]; });
+  for (const [k, v] of typed) { const x = el.querySelector(k); if (x) { if (x.type === "checkbox") x.checked = v; else x.value = v; } }
+  el.scrollTop = sc;
+  if (id && $(id)) { $(id).focus({ preventScroll: true }); try { $(id).setSelectionRange(from, to); } catch (e) {} }
+}
+/** put(), but only if something changed and nobody is in the middle of something */
+function redraw(el, html) { if ((el._html !== html || !el.firstChild) && !held && !inUse(el)) put(el, html); }
 const mouse = { x: -1, y: -1, in: false, down: false, dx: 0, dy: 0, moved: 0 };
 let drawerKey = null;
 
@@ -625,26 +649,34 @@ document.addEventListener("mouseover", (e) => {
 });
 
 // ------------------------------------------------------------------ polling
+let pollN = 0, pollDone = 0;
 async function poll() {
-  let s;
+  if (window.updGone) return;      // about to reload into a new version
+  let s; const asked = sel, n = ++pollN;
   try {
     const r = await fetch(`/api/state?sel=${encodeURIComponent(sel)}&since=${seq}`, { cache: "no-store" });
     s = await r.json();
   } catch (e) {
+    if (n < pollDone) return;
     setOffline("The Seed the World server isn't answering. Start it again with:  python seedtheworld.py");
     return;
   }
+  if (n < pollDone || asked !== sel) return;      // a newer answer is already here, or another torrent was picked meanwhile
+  pollDone = n;
+  if (boot !== null && s.boot !== boot && S && s.version !== S.version) { boot = null; return updReload(); }   // it was updated
   if (boot !== null && s.boot !== boot) { seq = -1; evSeen = 0; firstLoad = true; $("log").innerHTML = ""; boot = s.boot; return poll(); }
   boot = s.boot; S = s; seq = s.seq; sel = s.sel;
   syncPeers(); addEvents(s.events || []); renderHeader(); renderFbar();
   unlockedCC = new Set(s.ach.cc || []); sharing = new Set((s.globe && s.globe.cc) || []);
   if (window.seedPoll) seedPoll(s);
-  if (view === 5) renderPeersView(); else if (view <= 4) renderRail();
+  if (window.updAway) updNews(s.upd);
+  if (held) { /* next second */ } else if (view === 5) { if (!inUse($("v5"))) renderPeersView(); } else if (view <= 4 && !inUse($("rail"))) renderRail();
   $("err").classList.toggle("on", !s.ok);
   if (!s.ok) $("errMsg").textContent = s.error || "unknown error";
   if (window.plusErr) plusErr(s);
 }
 function setOffline(msg) {
+  if (window.updAway && updAway()) return;      // restarting into a new version
   $("pill").className = "err"; $("pill").textContent = "offline";
   $("err").classList.add("on"); $("errMsg").textContent = msg;
 }
@@ -716,6 +748,8 @@ document.addEventListener("mouseover", (e) => {
 document.addEventListener("mousemove", (e) => { if (tipEl) moveTip(e.clientX, e.clientY); });
 
 // ------------------------------------------------------------------ header
+/** How much of a torrent is downloaded, rounded down: 100 means really finished */
+const donePc = (pg) => pg >= 1 ? "100" : (Math.floor(pg * 1000 + 1e-6) / 10).toFixed(1);
 function renderHeader() {
   const t = S.transfer || {};
   $("pill").className = (S.ok ? "" : "err") || (S.demo ? "demo" : "");
@@ -723,9 +757,11 @@ function renderHeader() {
   $("hDn").textContent = fmtR(t.dl); $("hUp").textContent = fmtR(t.ul);
   $("hPeers").textContent = fmtN(S.peers.length); $("hDht").textContent = fmtN(t.dht);
   const tr = S.torrents.find((x) => x.h === S.sel);
-  $("torBtn").textContent = tr ? `${tr.name} — ${(tr.pg * 100).toFixed(1)}% · ↓${fmtR(tr.dl)} · ↑${fmtR(tr.ul)}  ▾`
+  const hp = $("hPg"), pc = tr ? donePc(tr.pg) : ""; hp.hidden = !tr;
+  if (tr) { hp.className = tr.pg >= 1 ? "done" : ""; hp.querySelector("i").style.width = pc + "%"; hp.querySelector("b").textContent = pc + "%"; hp.title = `${tr.name}: ${pc}% downloaded`; }
+  $("torBtn").textContent = tr ? `${tr.name} — ${donePc(tr.pg)}% · ↓${fmtR(tr.dl)} · ↑${fmtR(tr.ul)}  ▾`
     : `★ ALL ACTIVE TORRENTS — ${S.torrents.length} torrents · ${S.peers.length} peers · ↓${fmtR(t.dl)} · ↑${fmtR(t.ul)}  ▾`;
-  if ($("torMenu").classList.contains("open")) renderTorMenu();
+  if ($("torMenu").classList.contains("open") && !held) renderTorMenu();
   const ks = S.ks || {}, kp = $("ksPill");
   kp.className = ks.tripped ? "trip" : ks.armed ? "armed" : "";
   kp.textContent = ks.tripped ? "⚠ KILL SWITCH TRIPPED" : ks.armed ? "⛨ KILL SWITCH ON" : "KILL SWITCH OFF";
@@ -734,7 +770,7 @@ function renderTorMenu() {
   const t = S.transfer || {};
   let h = `<div class="tm ${S.sel === "all" ? "sel" : ""}" data-h="all"><div class="n">★ ALL ACTIVE TORRENTS</div><div class="m"><span>${S.torrents.length} torrents</span><span class="dn">↓${fmtR(t.dl)}</span><span class="up">↑${fmtR(t.ul)}</span></div></div>`;
   for (const x of S.torrents) h += `<div class="tm ${x.h === S.sel ? "sel" : ""}" data-h="${esc(x.h)}"><div class="n">${esc(x.name)}</div>
-    <div class="m"><span>${(x.pg * 100).toFixed(1)}% · ${fmtB(x.size)}</span><span class="dn">↓${fmtR(x.dl)}</span><span class="up">↑${fmtR(x.ul)}</span><span>${x.peers} peers</span><span>${esc(x.state || "")}</span></div>
+    <div class="m"><span>${donePc(x.pg)}% · ${x.size ? fmtB(x.size) : "size not known yet"}</span><span class="dn">↓${fmtR(x.dl)}</span><span class="up">↑${fmtR(x.ul)}</span><span>${x.peers} peers</span><span>${esc(x.state || "")}</span></div>
     <div class="bar"><i style="width:${(x.pg * 100).toFixed(1)}%;background:${x.pg >= 1 ? "var(--yellow)" : "var(--g)"}"></i></div></div>`;
   $("torMenu").innerHTML = h;
 }
@@ -863,7 +899,7 @@ function nextToast() {
   else if (e.k === "ban") { d.className = "toast red"; d.innerHTML = `<div class="a">PEER BANNED</div><div class="n">${esc(e.ip)}</div><div class="d">${esc(e.cl || "")} · ${esc(e.reason || "")}</div>`; }
   else if (e.k === "err") { d.className = "toast red"; d.innerHTML = `<div class="a">ERROR</div><div class="d">${esc(e.msg)}</div>`; }
   else if (e.k === "chal") d.innerHTML = `<div class="a">WEEKLY CHALLENGE COMPLETE · +${e.pts} PTS</div><div class="n">${esc(e.name)}</div>`;
-  else if (e.k === "pod") d.innerHTML = `<div class="a">PLACE OF THE DAY</div><div class="n" style="display:flex;gap:8px;align-items:center">${seedGuy(20)}${esc(e.city)}</div><div class="d">${esc(e.country)} · you've met someone there. Click to see it.</div>`;
+  else if (e.k === "pod") d.innerHTML = `<div class="a">PLACE OF THE DAY</div><div class="n" style="display:flex;gap:8px;align-items:center">${svIcon(22)}${esc(e.city)}</div><div class="d">${esc(e.country)} · you've met someone there. Click to see it.</div>`;
   else if (e.k === "note") { d.className = "toast cyan"; d.innerHTML = `<div class="a">${esc(e.title)}</div><div class="d" style="color:var(--white)">${esc(e.msg)}</div>`; }
   else { d.className = "toast cyan"; d.innerHTML = `<div class="a">TORRENT</div><div class="n">${esc(e.name)}</div><div class="d">${esc(e.msg)}</div>`; }
   let gone = false, hideT;
@@ -897,7 +933,7 @@ function setView(v) {
   document.querySelectorAll(".tab[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === "w" ? v <= 4 : +b.dataset.v === v));
   $("view").classList.toggle("world", v <= 4); { const o = document.querySelector(".tab.on"); if (o) o.scrollIntoView({ block: "nearest", inline: "nearest" }); }
   document.querySelectorAll("#wmodes [data-wm]").forEach((b) => b.classList.toggle("on", +b.dataset.wm === v));
-  if (v <= 4) renderRail();
+  if (v <= 4) renderRail(); railLit();
   for (const n of [5, 6, 7, 8, 9, 10, 11, 12, 13]) $("v" + n).classList.toggle("on", v === n);
   $("cv").style.display = v <= 4 ? "" : "none";
   $("cv").className = v === 4 || v === 2 ? "grab" : "cross";
@@ -908,9 +944,15 @@ function setView(v) {
 }
 document.querySelectorAll(".tab[data-v]").forEach((b) => b.onclick = () => setView(b.dataset.v === "w" ? wmode : +b.dataset.v));
 document.querySelectorAll("#wmodes [data-wm]").forEach((b) => b.onclick = () => setView(+b.dataset.wm));
-function toggleRail() { $("view").classList.toggle("norail"); $("railBtn").classList.toggle("on", !$("view").classList.contains("norail")); localStorage.setItem("ss.rail", $("view").classList.contains("norail") ? "0" : "1"); renderRail(); }
+function railLit() { $("railBtn").classList.toggle("on", view <= 4 && !$("view").classList.contains("norail")); }
+/** The side panel belongs to the World tab: from any other tab this goes there and shows it */
+function toggleRail() {
+  const hidden = $("view").classList.contains("norail");
+  if (view > 4) { setView(wmode); if (!hidden) return; }
+  $("view").classList.toggle("norail", !hidden); localStorage.setItem("ss.rail", hidden ? "1" : "0"); railLit(); renderRail();
+}
 $("railBtn").onclick = toggleRail;
-if (localStorage.getItem("ss.rail") === "0") $("view").classList.add("norail"); else $("railBtn").classList.add("on");
+if (localStorage.getItem("ss.rail") === "0") $("view").classList.add("norail");
 $("rail").addEventListener("click", (e) => {
   const g = e.target.closest("[data-goview]"); const a = e.target.closest("[data-achid]");
   if (a) { openAch(a.dataset.achid); return; } if (g) setView(+g.dataset.goview);
@@ -918,7 +960,7 @@ $("rail").addEventListener("click", (e) => {
 function openAch(id) { setView(7); achOpen = id; const open = () => { if (achData) { renderAchModal(); $("modal").classList.add("on"); } else setTimeout(open, 200); }; open(); }
 let lastAch = [];
 function renderRail() {
-  if (!S || view > 4 || held || $("view").classList.contains("norail")) return;
+  if (!S || view > 4 || $("view").classList.contains("norail")) return;
   const s = S.sec || {}, a = s.audit || {}, ks = S.ks || {}, n = S.peers.length, tr = S.transfer || {};
   const enc = S.peers.filter((p) => p.enc).length, ep = n ? enc / n : 0, bad = S.peers.filter((p) => p.bad).length;
   const top = Object.entries(aggAll).sort((x, y) => y[1] - x[1]).slice(0, 6);
@@ -929,7 +971,7 @@ function renderRail() {
   $("rail").innerHTML = `
    <div class="rc" data-goview="6"><div class="rh">SECURITY<span>open ›</span></div>
      <div class="rgrade"><b style="color:${GRADE_COL[a.grade] || "var(--dim)"}">${a.grade || "–"}</b><div>
-       <div>${s.known ? (s.protected ? "<span class='l-g'>⛨ shielded by VPN</span>" : "<span class='l-p'>⚠ exposed: home IP</span>") : "<span class='l-d'>shield unknown</span>"}</div>
+       <div>${s.known ? (s.protected ? "<span class='l-g'>⛨ shielded by VPN</span>" : s.shield.state === "leak" ? "<span class='l-p'>⚠ torrents go around the VPN</span>" : "<span class='l-p'>⚠ not behind a VPN</span>") : "<span class='l-d'>shield unknown</span>"}</div>
        <div class="l-d">${a.score != null ? a.score + "/100 · " : ""}kill switch ${ks.tripped ? "<span class='l-p'>TRIPPED</span>" : ks.armed ? "<span class='l-g'>ON</span>" : "<span class='l-y'>OFF</span>"}</div></div></div></div>
    ${window.podCard ? podCard() : ""}
    <div class="rc"><div class="rh">TRAFFIC<span>last 3 min</span></div><div class="rtr"><span class="dn">↓ ${fmtR(tr.dl)}</span><span class="up">↑ ${fmtR(tr.ul)}</span></div><canvas id="railSpark" class="spark" style="height:40px;margin-top:4px"></canvas></div>
@@ -951,7 +993,7 @@ document.addEventListener("keydown", (e) => {
   const KEYV = { 2: 5, 3: 6, 4: 9, 5: 10, 6: 11, 7: 7, 8: 8, 9: 12 };
   if (e.key === "1") setView(wmode); else if (KEYV[e.key]) setView(KEYV[e.key]);
   else if (k === "g") setView(4); else if (k === "m") setView(2); else if (k === "r") setView(1); else if (k === "s") setView(3);
-  else if (k === "p") { if (view > 4) setView(wmode); toggleRail(); }
+  else if (k === "p") toggleRail();
   else if (k === "t") toggleTerm(); else if (k === "v") setView(13);
   else if (e.key === "Escape") { if ($("modal").classList.contains("on")) closeModal(); else if ($("drawer").classList.contains("open")) closeDrawer(); else if (fOn()) dropFX(); }
   else if (e.key === "0" || e.key === "Home") { G.zoom = 1; flyTo(S && S.home ? S.home.lon + 30 : -35, 30, 1); M.z = 1; M.cx = 0; M.cy = 20; }
@@ -1287,7 +1329,7 @@ function drawSwarm(t, dt) {
   ctx.lineWidth = 6; ctx.strokeStyle = "#0c2228"; ctx.beginPath(); ctx.arc(cx, cy, 34, 0, 7); ctx.stroke();
   ctx.strokeStyle = pg >= 1 ? "#ffd23f" : gc("you"); ctx.beginPath(); ctx.arc(cx, cy, 34, -Math.PI / 2, -Math.PI / 2 + pg * 2 * Math.PI); ctx.stroke();
   ctx.fillStyle = "#f2fbff"; ctx.font = "800 13px " + mono(); ctx.textAlign = "center"; ctx.fillText("YOU", cx, cy + 1);
-  ctx.font = "10px " + mono(); ctx.fillStyle = "#8fb6c4"; ctx.fillText(tr ? (pg * 100).toFixed(1) + "%" : "all", cx, cy + 14); ctx.textAlign = "left";
+  ctx.font = "10px " + mono(); ctx.fillStyle = "#8fb6c4"; ctx.fillText(tr ? donePc(pg) + "%" : "all", cx, cy + 14); ctx.textAlign = "left";
 }
 
 // ------------------------------------------------------------------ loop + interaction
@@ -1363,13 +1405,13 @@ function hideTip() { $("tip").style.display = "none"; }
 
 // ------------------------------------------------------------------ peer drawer
 let drawerTimer = null, drawerLast = null;
-function openPeer(h, k) { drawerKey = { h, k }; $("drawer").classList.add("open"); $("drawer").innerHTML = `<button class="x" onclick="closeDrawer()">✕</button><div class="l-d">loading…</div>`; loadPeer(); clearInterval(drawerTimer); drawerTimer = setInterval(loadPeer, 1000); }
+function openPeer(h, k) { drawerKey = { h, k }; drawerLast = null; $("drawer").classList.add("open"); $("drawer").innerHTML = `<button class="x" onclick="closeDrawer()">✕</button><div class="l-d">loading…</div>`; loadPeer(); clearInterval(drawerTimer); drawerTimer = setInterval(loadPeer, 1000); }
 function closeDrawer() { drawerKey = null; $("drawer").classList.remove("open"); clearInterval(drawerTimer); }
 async function loadPeer() {
-  if (!drawerKey) return;
-  let d; try { d = await (await fetch(`/api/peer?h=${encodeURIComponent(drawerKey.h)}&k=${encodeURIComponent(drawerKey.k)}`)).json(); } catch (e) { return; }
-  if (!drawerKey || held) return;
-  const dr = $("drawer"), scroll = dr.scrollTop, rawOpen = dr.querySelector("details") && dr.querySelector("details").open;
+  const key = drawerKey; if (!key) return;
+  let d; try { d = await (await fetch(`/api/peer?h=${encodeURIComponent(key.h)}&k=${encodeURIComponent(key.k)}`)).json(); } catch (e) { return; }
+  if (drawerKey !== key || held || inUse($("drawer"))) return;      // another connection was opened meanwhile
+  const dr = $("drawer"), scroll = dr.scrollTop;
   if (d.gone) { if (!drawerLast) dr.innerHTML = `<button class="x" onclick="closeDrawer()">✕</button><div class="dh"><div class="ip">${esc(drawerKey.k)}</div></div><p class="l-p">This connection has closed.</p>`;
     else if (!dr.querySelector(".gone")) dr.querySelector(".dh").insertAdjacentHTML("beforeend", `<div class="gone l-p" style="margin-top:6px">● CONNECTION CLOSED — showing the last data seen</div>`); return; }
   drawerLast = d;
@@ -1381,7 +1423,7 @@ async function loadPeer() {
     ["u", "VIA " + p.src.toUpperCase(), p.src], p.prx ? ["y", "VPN/PROXY", "VPN"] : null, p.dc ? ["o", "DATACENTER", "DC"] : null, p.mob ? ["c", "MOBILE", "MOB"] : null,
     d.ip_version === 6 ? ["u", "IPv6", "IPV6"] : null, p.pg >= 1 ? ["y", "SEED", "SEED"] : null, p.bad ? ["p", "FLAGGED", "FLAGGED"] : null].filter(Boolean);
   const est = d.est ? `${fmtR(d.est.rate)} <span class="l-d">(ETA ${fmtDur(d.est.eta)}, over ${fmtDur(d.est.window)})</span>` : (p.pg >= 1 ? "already complete" : "<span class='l-d'>watching… needs a progress change</span>");
-  dr.innerHTML = `<button class="x" onclick="closeDrawer()">✕</button>
+  put(dr, `<button class="x" onclick="closeDrawer()">✕</button>
   <div class="dh"><div class="l-d" style="font-size:10px;letter-spacing:2px">ADVANCED DETAILS // CONNECTION</div><div class="ip">${esc(p.ip)}:${p.port}</div>
   <div class="host">${p.host ? esc(p.host) : d.host_done ? "<span class='l-d'>no reverse DNS name</span>" : "<span class='l-d'>resolving reverse DNS…</span>"}</div>
   <div class="badges">${badges.map((b) => `<span class="bd ${b[0]}"${T(b[2])}${BADGE_FX[b[2]] ? FXA([["flag", BADGE_FX[b[2]]]], 0) : ""}>${b[1]}</span>`).join("")}</div>
@@ -1430,8 +1472,8 @@ async function loadPeer() {
     ${row("first seen", fmtDT(d.first_seen))}${row("connected", d.connected_since ? `${fmtDT(d.connected_since)} <span class="l-d">(${fmtDur(Date.now() / 1000 - d.connected_since)})</span>` : null)}
     ${row("reconnects", d.reconnects)}
   </div></div>
-  <div class="sec2"><details${rawOpen ? " open" : ""}><summary class="l-g" style="cursor:pointer;font-size:10.5px;letter-spacing:2px">RAW // qBittorrent + geo</summary>
-  <pre class="raw">${esc(JSON.stringify({ qbittorrent: d.raw, geo: d.geo }, null, 2))}</pre></details></div>`;
+  <div class="sec2"><details><summary class="l-g" style="cursor:pointer;font-size:10.5px;letter-spacing:2px">RAW // qBittorrent + geo</summary>
+  <pre class="raw">${esc(JSON.stringify({ qbittorrent: d.raw, geo: d.geo }, null, 2))}</pre></details></div>`);
   dr.scrollTop = scroll;
   spark($("spdSpark"), d.hist.map((h) => h[1]), d.hist.map((h) => h[2]));
   if ($("pingSpark")) spark($("pingSpark"), d.pings.map((x) => x[1] || 0), null, "#b48cff");
@@ -1449,6 +1491,7 @@ function spark(c, a, b, colA = "#4fc3f7", colB = "#ff8a65") {
 }
 
 // ------------------------------------------------------------------ PEERS view
+const byName = new Intl.Collator("en", { numeric: true, sensitivity: "base" });      // 9 comes before 10
 let pSort = { k: "rate", asc: false }, pFilter = "all", pSearch = "";
 const PCOLS = [["ip", "IP:PORT", 0, 165, "c-IP"], ["host", "HOST", 0, 230, "c-HOST"], ["loc", "LOCATION", 0, 160, "c-LOCATION"], ["isp", "NETWORK", 0, 210, "c-NETWORK"],
   ["cl", "CLIENT", 0, 175, "c-CLIENT"], ["link", "LINK", 0, 120, "c-LINK"], ["enc", "ENC", 0, 64, "c-ENC"], ["ping", "PING", 1, 72, "c-PING"], ["dist", "DIST", 1, 82, "c-DIST"],
@@ -1494,13 +1537,14 @@ function renderPeersView() {
     if (pFilter === "in" && !p.fl.includes("I")) return false; if (pFilter === "active" && !rate(p)) return false;
     if (pSearch) { const hay = [p.ip, p.host, p.city, p.co, p.cc, p.isp, p.asn, p.cl].join(" ").toLowerCase(); if (!hay.includes(pSearch)) return false; }
     return true; });
-  const val = { ip: (p) => p.ip, host: (p) => p.host || "~", loc: (p) => (p.co || "") + (p.city || ""), isp: (p) => p.isp || "~", cl: (p) => p.cl, link: (p) => (p.utp ? 1 : 0) + (p.fl.includes("I") ? 2 : 0),
-    enc: (p) => p.enc, ping: (p) => p.ping == null ? 1e9 : p.ping, dist: (p) => p.dist == null ? 1e9 : p.dist, dl: (p) => p.dl, ul: (p) => p.ul, pg: (p) => p.pg, age: (p) => p.age, ts: (p) => p.ts || 0, rate: (p) => rate(p) };
+  const val = { ip: (p) => p.ip, host: (p) => p.host || "", loc: (p) => (p.co || "") + " " + (p.city || ""), isp: (p) => p.isp || "", cl: (p) => p.cl, link: (p) => (p.utp ? 1 : 0) + (p.fl.includes("I") ? 2 : 0),
+    enc: (p) => p.enc, ping: (p) => p.ping, dist: (p) => p.dist, dl: (p) => p.dl, ul: (p) => p.ul, pg: (p) => p.pg, age: (p) => p.age, ts: (p) => p.ts || 0, rate: (p) => rate(p) };
   const f = val[pSort.k] || val.rate;
-  list.sort((a, b) => { const x = f(a), y = f(b); const r = typeof x === "string" ? x.localeCompare(y) : x - y; return pSort.asc ? r : -r; });
+  const none = (v) => v == null || v === "" || v === " ";      // unknown ones go last, whichever way it's sorted
+  list.sort((a, b) => { const x = f(a), y = f(b); if (none(x) || none(y)) return none(x) - none(y); const r = typeof x === "string" ? byName.compare(x, y) : x - y; return pSort.asc ? r : -r; });
   $("pCount").textContent = `${list.length} of ${S.peers.length} connections${fOn() ? " · focus filter on" : ""}`;
   const bdg = (k, cls, txt) => `<span class="bdg ${cls}"${T(k)}>${txt || k}</span>`;
-  $("pBody").innerHTML = list.map((p) => `<tr data-h="${esc(p.h)}" data-k="${esc(p.k)}" data-ip="${esc(p.ip)}"${focusIP === p.ip ? ' class="hl"' : ""}>
+  put($("pBody"), list.map((p) => `<tr data-h="${esc(p.h)}" data-k="${esc(p.k)}" data-ip="${esc(p.ip)}"${focusIP === p.ip ? ' class="hl"' : ""}>
     <td class="l-ip" title="${esc(p.ip)}:${p.port}">${esc(p.ip)}:${p.port}</td><td class="l-c" title="${esc(p.host || "no reverse DNS name")}">${esc(p.host || "")}</td>
     <td title="${esc([p.city, p.rg, p.co].filter(Boolean).join(", "))}"><span class="l-g flink"${FXA([["cc", p.cc]], 0)}>${esc(p.cc)}</span> ${esc(p.city || p.co || "")}</td>
     <td title="${esc(p.asn || "")}"><span class="flink"${p.isp ? FXA([["isp", p.isp]], 0) : ""}>${esc(p.isp || "")}</span>${p.prx ? bdg("VPN", "l-y") : p.dc ? bdg("DC", "l-o") : p.mob ? bdg("MOB", "l-c") : ""}${p.bad ? bdg("FLAGGED", "l-p", "⚠") : ""}</td>
@@ -1508,14 +1552,15 @@ function renderPeersView() {
     <td>${p.enc === 2 ? `<span class='l-g'${T("RC4")}>RC4</span>` : p.enc === 1 ? `<span class='l-y'${T("HS")}>HS</span>` : `<span class='l-p'${T("PLAIN")}>PLAIN</span>`}</td>
     <td class="r ${latCls(p.ping)}">${p.ping != null ? p.ping + " ms" : "—"}</td><td class="r">${km(p.dist)}</td>
     <td class="r dn">${p.dl ? fmtR(p.dl) : ""}</td><td class="r up">${p.ul ? fmtR(p.ul) : ""}</td>
-    <td class="r"><span class="mini"><i style="width:${p.pg * 100}%;background:${progColor(p.pg)}"></i></span>${(p.pg * 100).toFixed(0)}%</td><td class="r l-d">${fmtDur(p.age)}</td><td class="r">${p.ts ? `<span class="tsb ${p.ts >= 60 ? "hi" : p.ts >= 30 ? "md" : "lo"}">${p.ts}</span>` : "<span class='l-d'>·</span>"}</td></tr>`).join("");
+    <td class="r"><span class="mini"><i style="width:${p.pg * 100}%;background:${progColor(p.pg)}"></i></span>${(p.pg * 100).toFixed(0)}%</td><td class="r l-d">${fmtDur(p.age)}</td><td class="r">${p.ts ? `<span class="tsb ${p.ts >= 60 ? "hi" : p.ts >= 30 ? "md" : "lo"}">${p.ts}</span>` : "<span class='l-d'>·</span>"}</td></tr>`).join(""));
 }
 
 // ------------------------------------------------------------------ SECURITY view
 let secTimer = null, secData = null;
 async function loadSec() {
   clearTimeout(secTimer); if (view !== 6) return;
-  try { secData = await (await fetch("/api/security", { cache: "no-store" })).json(); renderSec(secData); } catch (e) {}
+  try { const d = await (await fetch("/api/security", { cache: "no-store" })).json(); await calm(); secData = d; if (view === 6 && !inUse($("v6"))) renderSec(d); } catch (e) {}
+  clearTimeout(secTimer);
   secTimer = setTimeout(loadSec, 2000);
 }
 async function secPost(d) {
@@ -1534,9 +1579,7 @@ const CHK_GROUP = { vpn: "CONNECTION & VPN", bind: "CONNECTION & VPN", ks: "CONN
   upnp: "ROUTER & PORTS", port: "ROUTER & PORTS", webaddr: "WEB UI", webupnp: "WEB UI", webhard: "WEB UI", webauth: "WEB UI", https: "WEB UI" };
 const CHK_ORDER = ["CONNECTION & VPN", "PRIVACY & PEERS", "ROUTER & PORTS", "WEB UI", "OTHER"];
 function renderSec(d) {
-  const el = $("v6");
-  if (document.activeElement && document.activeElement.tagName === "SELECT" && el.contains(document.activeElement)) return;
-  const sc = el.scrollTop, s = d.sec, a = s.audit, ks = d.ks, W = d.watchers || [], nowS = Date.now() / 1000;
+  const el = $("v6"), s = d.sec, a = s.audit, ks = d.ks, W = d.watchers || [], nowS = Date.now() / 1000;
   const n = s.n || 0, encN = s.enc_full + s.enc_hs, ep = n ? encN / n : 0;
   const order = { fail: 0, warn: 1, pass: 2, info: 3 };
   const checks = a.checks.slice().sort((x, y) => order[x.status] - order[y.status] || y.w - x.w);
@@ -1548,35 +1591,39 @@ function renderSec(d) {
     : ks.vpn_ok === false ? `<span class="dot" style="background:var(--pink)"></span><span class="l-p">DOWN</span> · ${esc(ks.why)}` : `<span class="dot" style="background:#557"></span>unknown · ${esc(ks.why || "")}`;
   const adOpts = [`<option value="">auto: qBittorrent's binding, else the first VPN adapter</option>`].concat((ks.adapters || []).map((x) =>
     `<option value="${esc(x.name)}"${ks.iface === x.name ? " selected" : ""}>${esc(x.name)} · ${esc(x.desc)} · ${x.up ? "up" : "down"}</option>`)).join("");
-  const own = s.own_ip ? `${esc(s.own_ip)} · ${s.protected ? "<span class='l-g'>VPN / proxy</span>" : "<span class='l-p'>home ISP</span>"} · ${esc(s.own_isp || "")}` : "<span class='l-d'>not checked yet</span>";
+  const sh = s.shield, own = !s.own_ip ? `<span class='l-d'>${d.geo ? "not checked yet" : "not checked (--no-geo)"}</span>`
+    : !s.own_fresh ? `<span class="l-d">can't be checked right now · last seen ${esc(s.own_ip)}, which may be out of date</span>`
+    : `${esc(s.own_ip)} · ${s.own_kind === "vpn" ? "<span class='l-g'>VPN</span>" : sh.outside ? "<span class='l-y'>this app only</span>" : "<span class='l-p'>home network</span>"}${s.own_isp ? " · " + esc(s.own_isp) : ""}`;
+  const lockBtn = s.bind_to ? `<button class="btn yel" data-act="bindvpn">🔒 LOCK QBITTORRENT TO ${esc(s.bind_to.toUpperCase())}</button>` : "";
   const tile = (cls, big, label, sub, attrs, tip) => `<div class="stile ${cls}"${attrs}${tip ? TT(label, tip) : ""}><div class="b">${big}</div><div class="lb">${label}</div><div class="sb">${sub}</div></div>`;
   const threatN = d.flagged.length + W.length;
   const strip = `<div class="sstrip">
     ${tile(a.grade === "A" || a.grade === "B" ? "ok" : a.grade === "C" ? "warn" : "bad", `<span style="color:${GRADE_COL[a.grade]}">${a.grade}</span>`, "POSTURE", `${a.score}/100 · ${a.fail} fail · ${a.warn} warn`, ` data-jump="sChk"`, "Weighted score from the checkup below: pass = full points, warn = half, fail = none. Click to jump to the checkup.")}
-    ${tile(!s.known ? "" : s.protected ? "ok" : "bad", !s.known ? "?" : s.protected ? "⛨" : "⚠", !s.known ? "SHIELD UNKNOWN" : s.protected ? "SHIELDED" : "EXPOSED", !s.known ? "public IP not checked yet" : s.protected ? "VPN for " + fmtDur(nowS - s.since) : "peers see your home ISP IP", ` data-jump="sProt"`, "Whether the public IP peers see belongs to a VPN / hosting network or to your home ISP.")}
+    ${tile(!s.known ? "" : s.protected ? "ok" : "bad", !s.known ? "?" : s.protected ? "⛨" : "⚠", !s.known ? "SHIELD UNKNOWN" : s.protected ? "SHIELDED" : "EXPOSED", !s.known ? esc(sh.why) : s.protected ? "VPN for " + fmtDur(nowS - s.since) : sh.state === "leak" ? "torrents go around the VPN" : "peers see your home IP", ` data-jump="sProt"`, "Whether peers see your VPN's address or your home address. Seed the World looks at the network adapter qBittorrent's connections really use.")}
     ${tile(ks.tripped ? "bad" : ks.armed ? "ok" : "warn", ks.tripped ? "⚠" : ks.armed ? "ON" : "OFF", "KILL SWITCH", ks.tripped ? "tripped · torrents stopped" : ks.armed ? "armed for " + fmtDur(nowS - ks.armed_since) : "torrents keep going if the VPN drops", ` data-jump="sProt"`, GL.KS[1])}
     ${tile(ep >= 0.5 ? "ok" : "warn", Math.round(ep * 100) + "%", "ENCRYPTED", `${s.plain} plaintext of ${n} peers`, s.plain ? FXA([["flag", "plain"]]) : "", "Share of connected peers using BitTorrent encryption. Click to see the plaintext ones.")}
     ${tile(threatN ? "bad" : "ok", threatN, "THREATS", `${d.flagged.length} leech · ${W.length} watcher${W.length === 1 ? "" : "s"}`, ` data-jump="sThr"`, "Leech clients plus peers that behave like monitoring nodes. Click to jump to the list.")}
   </div>`;
-  const fixFirst = todo.length ? `<div class="card fixfirst"><h4>◆ FIX THESE FIRST</h4>${todo.map((c) => `<div class="ff"><span class="st ${c.status}">${ST_TXT[c.status]}</span><b class="l-w">${esc(c.title)}</b>${c.fix ? `<span class="l-y">→ ${esc(c.fix)}</span>` : ""}</div>`).join("")}</div>` : "";
+  const fixFirst = todo.length ? `<div class="card fixfirst"><h4>◆ FIX THESE FIRST</h4>${todo.map((c) => `<div class="ff"><span class="st ${c.status}">${ST_TXT[c.status]}</span><b class="l-w">${esc(c.title)}</b>${c.id === "bind" && lockBtn ? lockBtn : c.fix ? `<span class="l-y">→ ${esc(c.fix)}</span>` : ""}</div>`).join("")}</div>` : "";
   const ksCard = `<div class="card"><h4>◆ KILL SWITCH<span class="r">${ks.trips ? `<span class="l-d">${ks.trips} trip(s) this session</span>` : ""}</span></h4>
       <button class="bigbtn ${ks.tripped ? "trip" : ks.armed ? "on" : ""}" data-act="arm">${ks.tripped ? "⚠ TRIPPED: TORRENTS STOPPED" : ks.armed ? "⛨ ARMED · CLICK TO DISARM" : "ARM KILL SWITCH"}</button>
-      <div class="ksl"><div>state</div><div>${ksState}${ks.tripped ? ` <button class="btn" data-act="reset" style="margin-left:6px">reset</button>` : ""}</div>
+      <div class="ksl"><div>state</div><div>${ksState}${ks.tripped ? ` <button class="btn" data-act="arm" style="margin-left:6px">${ks.vpn_ok === false ? "turn it off" : "reset"}</button>` : ""}</div>
         <div${TT("Watched adapter", "The network adapter Seed the World checks every 2 s. If it goes down or disappears while armed, the kill switch trips.")} class="u">VPN adapter</div><div>${ad ? `<b class="l-w">${esc(ad.name)}</b> <span class="l-d">${esc(ad.desc || "")}</span>` : "<span class='l-d'>none found</span>"}</div>
         <div>VPN</div><div>${vpnLine}</div>
         <div>watch</div><div><select id="ksIface">${adOpts}</select></div></div>
       ${tog("resume", ks.resume, "Restart torrents when the VPN is back", "After the VPN has been healthy for 15 s, start the torrents it stopped. Off = leave them stopped.")}
-      ${tog("checkip", ks.check_ip, "Also trip if the public IP stops looking like a VPN", d.geo ? "Catches a VPN that's connected but not routing traffic. Turn off if your VPN's IPs get misdetected." : "Needs geo lookups, which are off (--no-geo).")}
+      ${tog("checkip", ks.check_ip, "Also trip if torrents go around the VPN", "Catches a VPN that's connected while qBittorrent doesn't use it. Looks at the adapter qBittorrent's connections really use, and at your public IP where that can't be seen.")}
       ${d.demo ? `<div style="margin-top:8px"><button class="btn ${d.demo_vpn ? "red" : ""}" data-act="sim">${d.demo_vpn ? "⚡ SIMULATE A VPN DROP" : "↺ RECONNECT THE VPN"}</button> <span class="l-d" style="font-size:11px">demo only</span></div>` : ""}
       <div class="klog">${(ks.log || []).slice().reverse().slice(0, 30).map((x) => `<div><span class="l-t">${fmtT(x.t)}</span><span class="${x.level === "alert" ? "l-p" : x.level === "ok" ? "l-g" : "l-d"}">${esc(x.msg)}</span></div>`).join("") || "<span class='l-d'>no kill switch activity yet</span>"}</div>
     </div>`;
   const leakCard = `<div class="card"><h4>◆ PUBLIC IP &amp; LEAKS</h4>
-      <div class="ksl"><div>shield</div><div>${!s.known ? `<span class="l-d">${d.geo ? "public IP not checked yet" : "geo lookups are off (--no-geo)"}</span>` : s.protected ? `<span class="l-g">⛨ PROTECTED</span> for ${fmtDur(nowS - s.since)}` : `<span class="l-p">⚠ EXPOSED: peers see your home ISP</span>`}</div>
-        <div${TT("Public IP", "What every peer sees. Checked every 20 s while the kill switch is armed, every 5 min otherwise.")} class="u">public IP</div><div>${own}</div>
-        <div${TT("qBittorrent binding", "qBittorrent → Options → Advanced → Network interface. Bound to the VPN adapter, it can't send a byte outside the VPN.")} class="u">bound to</div><div>${s.iface ? `<span class="l-g">${esc(s.iface)}</span>` : `<span class="l-p">any adapter (not bound)</span>`}</div></div>
+      <div class="ksl"><div>shield</div><div>${!s.known ? `<span class="l-d">unknown · ${esc(sh.why)}</span>` : s.protected ? `<span class="l-g">⛨ PROTECTED</span> for ${fmtDur(nowS - s.since)} · ${esc(sh.why)}` : `<span class="l-p">⚠ EXPOSED</span> · ${esc(ks.vpn_ok === false ? ks.why : sh.why)}`}</div>
+        <div${TT("Public IP", "The address websites see from this app. Your torrents use the same one, unless your VPN app sends some programs around the VPN (split tunneling). Checked every 20 s while the kill switch is armed, every 5 min otherwise, and right after the network changes.")} class="u">public IP</div><div>${own}</div>
+        <div${TT("qBittorrent binding", "qBittorrent → Options → Advanced → Network interface. Bound to the VPN adapter, it can't send a byte outside the VPN.")} class="u">bound to</div><div>${s.iface ? `<span class="l-g">${esc(s.iface)}</span>` : `<span class="l-p">any adapter (not locked)</span>`}</div></div>
+      ${lockBtn ? `<div style="margin:8px 0 2px">${lockBtn}</div>` : ""}${s.known && sh.outside ? `<div class="note l-y">This app itself goes around the VPN, so the public IP above isn't the one your peers see. Look for split tunneling in your VPN app.</div>` : ""}
       <div class="l-d sl">PUBLIC IP HISTORY · this session</div>
-      <div class="iph">${(d.ip_hist || []).map((x) => `<div><span class="l-t">${fmtT(x.t)}</span><b class="${x.prot ? "l-g" : "l-p"}">${esc(x.ip)}</b> <span class="l-d">${esc(x.isp || "?")}${x.city ? " · " + esc(x.city) : ""}</span> ${x.prot ? "<span class='bdg l-y'>VPN</span>" : "<span class='bdg l-p'>HOME</span>"}</div>`).join("") || "<span class='l-d'>no change yet</span>"}</div>
-      <div class="note">A leak is your real (home ISP) address reaching peers. Three layers stop it, strongest first:<br>1. <b class="l-w">Bind qBittorrent to the VPN adapter</b> (qBittorrent → Options → Advanced → Network interface).<br>2. <b class="l-w">Your VPN app's own kill switch</b> (NordVPN → Settings → Kill Switch).<br>3. <b class="l-w">Seed the World's kill switch</b>, which stops torrents within ~2 s.</div>
+      <div class="iph">${(d.ip_hist || []).map((x) => `<div><span class="l-t">${fmtT(x.t)}</span><b class="${x.prot ? "l-g" : "l-p"}">${esc(x.ip)}</b> <span class="l-d">${esc(x.isp || "?")}${x.city ? " · " + esc(x.city) : ""}</span> ${x.prot ? "<span class='bdg l-y'>VPN</span>" : x.out ? "<span class='bdg l-d'>APP ONLY</span>" : "<span class='bdg l-p'>HOME</span>"}</div>`).join("") || "<span class='l-d'>no change yet</span>"}</div>
+      <div class="note">A leak is your real (home ISP) address reaching peers. Three layers stop it, strongest first:<br>1. <b class="l-w">Lock qBittorrent to the VPN adapter</b> (the button above, or qBittorrent → Options → Advanced → Network interface).<br>2. <b class="l-w">Your VPN app's own kill switch</b> (NordVPN → Settings → Kill Switch).<br>3. <b class="l-w">Seed the World's kill switch</b>, which stops torrents within ~2 s.</div>
     </div>`;
   const expCard = `<div class="card"><h4>◆ WHO CAN SEE YOU<span class="r l-d">${n} peers</span></h4>
       <div class="shield"><span class="l-d">visible to</span> <b class="l-w">${n}</b> <span class="l-d">peers in</span> <b class="l-w">${s.countries}</b> <span class="l-d">countries on</span> <b class="l-w">${s.networks}</b> <span class="l-d">networks</span><br>
@@ -1608,15 +1655,14 @@ function renderSec(d) {
     </div>`;
   const banCard = `<div class="card"><h4>◆ BAN HISTORY<span class="r l-d">${d.bans.length}</span></h4>
       ${d.bans.slice(0, 14).map((b) => `<div style="font-size:11.5px;margin:2px 0"><span class="l-t">${fmtT(b.t)}</span><span class="l-w">${esc(b.ip)}</span> <span class="l-d">${esc(b.cl || "")} · ${esc(b.cc || "")} · ${b.auto ? "auto" : "manual"} · ${esc(b.reason)}</span></div>`).join("") || "<div class='l-d' style='font-size:11.5px'>nothing banned yet</div>"}
-      <div class="note">Undo a ban in qBittorrent: Options → Connection → IP Filtering → Manually banned IP addresses.</div></div>`;
+      <div class="note">Undo a ban in the Guard tab, under Ban list.</div></div>`;
   const groups = {}; for (const c of checks) (groups[CHK_GROUP[c.id] || "OTHER"] = groups[CHK_GROUP[c.id] || "OTHER"] || []).push(c);
   const chkCards = CHK_ORDER.filter((g) => groups[g]).map((g) => { const cs = groups[g], cnt = (st) => cs.filter((c) => c.status === st).length;
     return `<div class="card"><h4>◆ ${g}<span class="r">${cnt("fail") ? `<span class="st fail">✖ ${cnt("fail")}</span> ` : ""}${cnt("warn") ? `<span class="st warn">! ${cnt("warn")}</span> ` : ""}<span class="st pass">✔ ${cnt("pass")}</span></span></h4>
       ${cs.map((c) => `<div class="chk"><div><span class="st ${c.status}">${ST_TXT[c.status]}</span></div><div><div class="t">${esc(c.title)}${c.where ? `<small>${c.where === "here" ? "fix it in Seed the World" : "change it in " + esc(c.where)}</small>` : ""}</div><div class="d">${esc(c.detail)}</div>${c.fix ? `<div class="f">→ ${esc(c.fix)}</div>` : ""}</div></div>`).join("")}</div>`; }).join("");
   const TLC = { ks: "KILL SWITCH", ban: "BAN", ip: "PUBLIC IP" };
   const timeline = (d.timeline || []).map((x) => `<div><span class="l-t">${fmtDT(x.t).slice(11)}</span><span class="tlk ${x.k}">${TLC[x.k] || x.k}</span><span class="${x.level === "alert" ? "l-p" : x.level === "ok" ? "l-g" : "l-w"}">${esc(x.msg)}</span></div>`).join("") || "<span class='l-d'>nothing yet: kill switch trips, bans and public IP changes show up here</span>";
-  const thrSc = $("sThr") ? $("sThr").scrollTop : 0;
-  el.innerHTML = `
+  put(el, `
   <div class="seclay"><div class="secmain">
   <h3 class="sect" style="margin-top:0">SECURITY // ${S && S.demo ? "demo swarm" : "live"}</h3><p class="sd">Hover anything underlined for what it means · click a tile, number or bar to jump to it or see those peers.</p>
   ${strip}${fixFirst}
@@ -1628,11 +1674,10 @@ function renderSec(d) {
   <h3 class="sect">TIMELINE // security events this session</h3><div class="card tl">${timeline}</div>
   </div><aside class="secthr" id="sThr">
   <h3 class="sect" style="margin-top:0">THREATS <span class="l-d" style="letter-spacing:0;font-weight:400">· ${threatN ? `<span class="l-p">${d.flagged.length} leech · ${W.length} watcher${W.length === 1 ? "" : "s"}</span>` : "all clear"}</span></h3>
-  ${watchCard}${leechCard}${banCard}</aside></div>`;
-  el.scrollTop = sc; $("sThr").scrollTop = thrSc;
+  ${watchCard}${leechCard}${banCard}</aside></div>`);
   el.style.setProperty("--secvh", el.clientHeight + "px");
-  const sel = $("ksIface"); if (sel) sel.onchange = () => secPost({ action: "ks", iface: sel.value });
 }
+$("v6").addEventListener("change", (e) => { if (e.target.id === "ksIface") secPost({ action: "ks", iface: e.target.value }); });
 new ResizeObserver(() => $("v6").style.setProperty("--secvh", $("v6").clientHeight + "px")).observe($("v6"));
 $("v6").addEventListener("click", async (e) => {
   const ip = e.target.closest(".l-ip[data-k]"); if (ip) { openPeer(ip.dataset.h, ip.dataset.k); return; }
@@ -1642,17 +1687,24 @@ $("v6").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-act]"); if (!b || !secData) return;
   const ks = secData.ks, act = b.dataset.act;
   if (act === "arm") {
+    if (ks.tripped && ks.vpn_ok === false) {      // a reset would only trip again
+      if (!confirm("The VPN is still away. Turn the kill switch off?\n\nIt stops watching, and the torrents it stopped stay stopped until you start them in qBittorrent.")) return;
+      return secPost({ action: "ks", armed: false });
+    }
     if (ks.tripped) return secPost({ action: "ks", reset: true });
     if (!ks.armed && !confirm("Arm the kill switch?\n\nIf your VPN drops, Seed the World will STOP every running torrent in qBittorrent" + (ks.resume ? ", then start them again once the VPN has been back for 15 seconds." : ". They stay stopped until you start them.") + "\n\nWatched adapter: " + (ks.adapter ? ks.adapter.name : "none found yet"))) return;
     return secPost({ action: "ks", armed: !ks.armed });
   }
-  if (act === "reset") return secPost({ action: "ks", reset: true });
   if (act === "resume") return secPost({ action: "ks", resume: !ks.resume });
   if (act === "checkip") return secPost({ action: "ks", check_ip: !ks.check_ip });
+  if (act === "bindvpn") {
+    const to = secData.sec.bind_to; if (!confirm(`Lock qBittorrent to ${to}?\n\nIt will only use that adapter: when the VPN is off, torrents wait instead of using your home connection. You can undo it in qBittorrent → Options → Advanced → Network interface.`)) return;
+    b.disabled = true; const r = await secPost({ action: "bind_vpn" }); if (r.ok) pnote("VPN LOCK", `qBittorrent only uses ${r.name} now.`); return;
+  }
   if (act === "sim") return secPost({ action: "simulate", vpn_up: !secData.demo_vpn });
   if (act === "autoban") { if (!secData.autoban && !confirm("Turn on auto-ban?\n\nSeed the World will ban every flagged leech client in qBittorrent as soon as it connects (and the ones connected now).")) return; return secPost({ action: "autoban", on: !secData.autoban }); }
   if (act === "ban") { if (!confirm(`Ban ${b.dataset.k} in qBittorrent?`)) return; return secPost({ action: "ban", peers: [[b.dataset.h, b.dataset.k]] }); }
-  if (act === "banw") { const w = secData.watchers || []; if (!w.length || !confirm(`Ban all ${w.length} suspected watchers in qBittorrent?\n\nThis is a guess based on behaviour; you can undo bans in qBittorrent's IP filtering settings.`)) return; return secPost({ action: "ban", peers: w.map((p) => [p.h, p.k]) }); }
+  if (act === "banw") { const w = secData.watchers || []; if (!w.length || !confirm(`Ban all ${w.length} suspected watchers in qBittorrent?\n\nThis is a guess based on behaviour; you can undo bans in the Guard tab.`)) return; return secPost({ action: "ban", peers: w.map((p) => [p.h, p.k]) }); }
   if (act === "banall") { if (!confirm(`Ban all ${secData.flagged.length} flagged peers in qBittorrent?`)) return; return secPost({ action: "ban", flagged: true }); }
 });
 
@@ -1711,13 +1763,16 @@ function emblem(lvl, size = 44, locked = false) {
     ${locked ? "" : `<path d="M41 1.5v6M38 4.5h6" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/>`}`;
   return `<svg class="emb ${locked ? "lk" : "l" + lvl}" width="${size}" height="${Math.round(size * 52 / 48)}" viewBox="0 0 48 52">${b}</svg>`;
 }
+/** How far to the next tier: rounded down, so it never says 100% before it's unlocked, with decimals while it's small */
+const pctThere = (p) => { const x = p * 100, d = x < 0.1 ? 1000 : x < 10 ? 10 : 1; return Math.floor(x * d) / d; };
 const lvlOf = (f, i) => (f.tiers[i] && f.tiers[i].level != null ? f.tiers[i].level : i);
 function embOf(f, i, size) { return i < 0 ? emblem(lvlOf(f, 0), size, true) : emblem(lvlOf(f, i), size); }
 let achData = null, achCat = "ALL", achShow = "all", achOpen = null, achTimer = null, achQ = "", achTier = -1, achOld = false;
 let achTab = localStorage.getItem("ss.achtab"); if (!["all", "latest", "got"].includes(achTab)) achTab = "all";
 async function loadAch() {
   clearTimeout(achTimer); if (view !== 7) return;
-  try { achData = await (await fetch("/api/achievements", { cache: "no-store" })).json(); renderAch(); if (achOpen) renderAchModal(); } catch (e) {}
+  try { achData = await (await fetch("/api/achievements", { cache: "no-store" })).json(); await calm(); renderAch(); if (achOpen && !inUse($("modal"))) renderAchModal(); } catch (e) {}
+  clearTimeout(achTimer);
   achTimer = setTimeout(loadAch, 4000);
 }
 function fmtUnit(v, u) {
@@ -1763,7 +1818,7 @@ function renderAch() {
     const top = f.got ? f.tiers[f.got - 1] : null, nx = f.next, single = f.tiers.length === 1;
     const prog = nx && f.pct != null ? `<div class="pbar"><i style="width:${(f.pct * 100).toFixed(1)}%"></i></div><div class="pv"><span>${f.mode === "min" ? "best " : ""}${esc(f.value_s || "0")}</span><span>${f.mode === "min" ? "≤ " : ""}${esc(nx.goal_s)}</span></div>` : "";
     return `<div class="ach${f.got ? "" : " none"}" data-id="${f.id}">${embOf(f, f.got - 1, 46)}<div style="min-width:0">
-      <div class="c">${esc(f.cat.toUpperCase())} · ${single ? "ONE TIER · DIAMOND" : top ? `${esc(top.name.toUpperCase())} · ${f.got} / ${f.tiers.length}` : `0 / ${f.tiers.length}`}</div><div class="n">${esc(f.name)}</div>
+      <div class="c">${esc(f.cat.toUpperCase())} · ${single ? "ONE TIER" : top ? `${esc(top.name.toUpperCase())} · ${f.got} / ${f.tiers.length}` : `0 / ${f.tiers.length}`}</div><div class="n">${esc(f.name)}</div>
       <div class="nx">${nx ? `<b class="l-w">Next · ${esc(nx.name)}:</b> ${esc(nx.desc)}` : `<span class="l-g">★ complete</span> · ${esc(top.desc)}`}</div>
       ${prog}<div class="pips">${f.tiers.map((t, i) => `<i class="${t.rec ? TIER_CLS[lvlOf(f, i)] : ""}"></i>`).join("")}</div>
       ${top ? `<div class="w">★ ${fmtDT(top.rec.t)}</div>` : ""}</div></div>`;
@@ -1820,7 +1875,7 @@ function renderAchModal() {
       <div class="rank-n" style="font-size:24px">${esc(f.name)}</div>
       <div class="l-d" style="font-size:12px;margin-top:2px">${esc(f.how)}</div></div></div>
     <div class="kv" style="margin-bottom:10px"><div>your best so far</div><div><b>${esc(f.value_s || "—")}</b></div>
-      ${f.next ? `<div>next tier</div><div>${esc(f.next.name)}: ${esc(f.next.desc)}${f.pct != null ? ` <span class="l-d">(${(f.pct * 100).toFixed(0)}% there)</span>` : ""}</div>` : `<div>status</div><div class="l-g">★ every tier unlocked</div>`}</div>
+      ${f.next ? `<div>next tier</div><div>${esc(f.next.name)}: ${esc(f.next.desc)}${f.pct != null ? ` <span class="l-d">(${pctThere(f.pct)}% there)</span>` : ""}</div>` : `<div>status</div><div class="l-g">★ every tier unlocked</div>`}</div>
     ${f.tiers.map((t, i) => `<div class="tierrow">${emblem(lvlOf(f, i), 38, !t.rec)}
       <div><div class="g">${esc(t.name)} · ${esc(t.desc)}</div>
         ${t.rec ? `<div class="l-y" style="font-size:11.5px;margin-top:3px">★ unlocked ${fmtDT(t.rec.t)}${t.rec.value != null ? ` <span class="l-d">· value then: ${esc(fmtUnit(t.rec.value, f.unit))}</span>` : ""}</div>
@@ -1835,7 +1890,8 @@ $("modal").addEventListener("click", (e) => { if (e.target.id === "modal") close
 let nerdTimer = null, nerdLast = null;
 async function loadNerds() {
   clearTimeout(nerdTimer); if (view !== 8) return;
-  try { const n = await (await fetch("/api/nerds", { cache: "no-store" })).json(); nerdLast = n; if (!lwDrag) renderNerds(n); } catch (e) {}
+  try { const n = await (await fetch("/api/nerds", { cache: "no-store" })).json(); nerdLast = n; await calm(); if (view === 8 && !lwDrag && !inUse($("v8"))) renderNerds(n); } catch (e) {}
+  clearTimeout(nerdTimer);
   nerdTimer = setTimeout(loadNerds, 2000);
 }
 function kv(rows) { return `<div class="kv">${rows.map(([k, v, d]) => `<div${d ? TT(k, d) + ' class="u"' : ""}>${k}</div><div>${v == null || v === "" ? "—" : v}</div>`).join("")}</div>`; }
@@ -1849,22 +1905,22 @@ const OS_DESC = { Windows: "Initial TTL 128.", "Android": "Initial TTL 64 on a m
   "Linux / Unix": "Initial TTL 64; client gives no further hint.", "Network device / BSD": "Initial TTL 255." };
 const SRC_DESC = { tracker: GL.tracker[1], DHT: GL.DHT[1], PEX: GL.PEX[1], LSD: GL.LSD[1], incoming: GL.incoming[1] };
 function renderNerds(n) {
-  const e = n.engine, q = n.qb, w = n.swarm, pr = n.prefs || {}, tp = n.torrent.props || {}, el = $("v8"), sc = el.scrollTop;
-  const TRS = { 0: "disabled", 1: "not contacted", 2: "working", 3: "updating", 4: "not working" };
+  const e = n.engine, q = n.qb, w = n.swarm, pr = n.prefs || {}, tp = n.torrent.props || {}, el = $("v8");
+  const TRS = { 0: "disabled", 1: "not contacted", 2: "working", 3: "updating", 4: "not working", 5: "tracker error", 6: "unreachable" };
   const sec = S && S.sec || {}, tr = S && S.transfer || {}, enc = sec.n ? (sec.enc_full + sec.enc_hs) / sec.n : null;
   const kpi = (v, label, d, fx) => `<div class="kpi"${fx ? FXA(fx) : ""}${TT(label, d + (fx ? "\n\nClick: show these peers in every view" : ""))}><b>${v}</b><span>${label}</span></div>`;
   const edges = [0, 25, 50, 75, 100, 150, 200, 300, 500, 1e9], cnt = new Array(edges.length - 1).fill(0);
   for (const v of w.pings || []) for (let i = 0; i < cnt.length; i++) if (v >= edges[i] && v < edges[i + 1]) { cnt[i]++; break; }
   const hmx = Math.max(1, ...cnt);
   const hist = `<div class="hist">${cnt.map((v, i) => { const lab = i === cnt.length - 1 ? "500+" : edges[i] + "–" + edges[i + 1]; return `<div${TT(lab + " ms", v + " peers answered in " + lab + " ms")}>${v ? `<small>${v}</small>` : ""}<i style="height:${v / hmx * 100}%"></i><em>${i === cnt.length - 1 ? "500+" : edges[i]}</em></div>`; }).join("")}</div><div class="l-d" style="font-size:10px;text-align:right">round-trip time, ms</div>`;
-  el.innerHTML = `<div id="insBox">${window.insHTML || ""}</div>
+  put(el, `<div id="insBox">${window.insHTML || ""}</div>
   <h3 class="sect">AT A GLANCE</h3><p class="sd">${n.torrent.name ? "Torrent: " + esc(n.torrent.name) : "All active torrents"} · hover any number or underlined label for what it means.</p>
   <div class="kpis">
     ${kpi(fmtN(w.n), "PEERS CONNECTED", "Peers connected right now for the torrent(s) you're looking at.")}
     ${kpi(fmtN(sec.countries), "COUNTRIES", "Countries those peers are in right now.")}
     ${kpi(enc == null ? "—" : Math.round(enc * 100) + "%", "ENCRYPTED", "Share of connected peers using BitTorrent encryption (full stream or handshake).", [["flag", "enc"]])}
     ${kpi(w.ping_p50 != null ? w.ping_p50 + " ms" : "—", "MEDIAN PING", "Half the peers that answered a ping did so faster than this.")}
-    ${kpi(km(w.dist_p50), "MEDIAN DISTANCE", "Half the peers are closer than this to your --home location.")}
+    ${kpi(km(w.dist_p50), "MEDIAN DISTANCE", "Half the peers are closer to you than this.")}
     ${kpi(fmtR(tr.dl), "DOWNLOAD NOW", "Total download speed across all torrents.")}
     ${kpi(fmtR(tr.ul), "UPLOAD NOW", "Total upload speed across all torrents.")}
     ${kpi(q.global_ratio ?? "—", "ALL-TIME RATIO", "Everything you've uploaded divided by everything you've downloaded, all-time.")}
@@ -1928,8 +1984,7 @@ function renderNerds(n) {
       ["connections", `${tp.nb_connections ?? "—"} / ${tp.nb_connections_limit ?? "—"}`, "Open / allowed connections for this torrent."], ["swarm seeds / peers", `${fmtN(tp.seeds_total)} / ${fmtN(tp.peers_total)}`, "The whole swarm as reported by trackers, not just your connections."], ["share ratio", tp.share_ratio != null ? (+tp.share_ratio).toFixed(3) : "—"],
       ["next announce", fmtDur(tp.reannounce), "When qBittorrent next asks the trackers for peers."], ["private", tp.is_private == null ? "—" : tp.is_private ? "yes" : "no", "Private torrents disable DHT, PeX and LSD."], ["comment", esc(tp.comment)]])}</div>
   <div class="np"><h4>◆ TRACKERS<span class="r l-d">passkeys hidden</span></h4>${n.torrent.trackers.map((t) => `<div style="margin:5px 0"><div class="l-w" style="word-break:break-all">${esc(t.url)}</div><div class="l-d">${TRS[t.status] || t.status} · ${t.peers ?? 0} peers${t.seeds != null && t.seeds >= 0 ? ` · ${t.seeds} seeds · ${t.leeches} leeches` : ""}${t.msg ? " · <span class='l-p'>" + esc(t.msg) + "</span>" : ""}</div></div>`).join("") || "<div class='l-d'>none</div>"}</div></div>`
-    : `<div class="np"><div class="l-d">Pick a single torrent in the bar at the top to see its piece size, trackers and more.</div></div>`}`;
-  el.scrollTop = sc;
+    : `<div class="np"><div class="l-d">Pick a single torrent in the bar at the top to see its piece size, trackers and more.</div></div>`}`);
   thrChart();
 }
 function thrChart() {
@@ -1952,5 +2007,6 @@ requestAnimationFrame(frame);
 </script>
 <script src="/plus.js"></script>
 <script src="/seed.js"></script>
+<script src="/update.js"></script>
 </body>
 </html>
