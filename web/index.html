@@ -22,7 +22,8 @@ html.scan body::after { content: ""; position: fixed; inset: 0; pointer-events: 
   background: repeating-linear-gradient(0deg, rgba(0,0,0,0.13) 0 1px, transparent 1px 3px); mix-blend-mode: multiply; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 ::-webkit-scrollbar { width: 9px; height: 9px; } ::-webkit-scrollbar-thumb { background: var(--track); border-radius: 5px; }
-::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-resizer { background: linear-gradient(135deg, transparent 50%, var(--line2) 50% 60%, transparent 60% 72%, var(--line2) 72% 82%, transparent 82%); }
 
 /* top block: brand row + tab row read as one bar */
 #top { position: relative; z-index: 45; background: linear-gradient(180deg, var(--head) 0%, color-mix(in srgb, var(--head) 35%, var(--chrome)) 62%, var(--chrome) 100%);
@@ -301,7 +302,7 @@ td.r, th.r { text-align: right; }
 /* security: main content on the left, threats pinned in the right third */
 .seclay { display: grid; grid-template-columns: minmax(0, 2fr) minmax(330px, 1fr); gap: 16px; align-items: start; }
 .secthr { position: sticky; top: -16px; max-height: calc(var(--secvh, 100vh) - 4px); overflow: auto; padding: 14px 12px 14px 14px; margin-top: -16px;
-  border-left: 1px solid rgb(from var(--pink) r g b / .25); background: linear-gradient(180deg, rgb(from var(--pink) r g b / .06), transparent); scrollbar-width: thin; }
+  border-left: 1px solid rgb(from var(--pink) r g b / .25); background: linear-gradient(180deg, rgb(from var(--pink) r g b / .06), transparent); }
 .secthr .card { margin-bottom: 12px; } .secthr.flash { animation: thrflash 1.2s ease-out; }
 @keyframes thrflash { 0% { box-shadow: inset 0 0 0 2px var(--pink); } 100% { box-shadow: inset 0 0 0 2px transparent; } }
 .secmain .sstrip { grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); }

@@ -52,7 +52,7 @@ import urllib.request
 import webbrowser
 from datetime import datetime, timedelta, timezone
 
-VERSION = "3.0.0"
+VERSION = "3.0.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 FROZEN = bool(getattr(sys, "frozen", False))  # running as SeedTheWorld.exe (PyInstaller)
 WEB = os.path.join(getattr(sys, "_MEIPASS", HERE), "web")

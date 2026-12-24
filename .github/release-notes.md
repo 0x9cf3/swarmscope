@@ -2,6 +2,11 @@
 
 SwarmScope is now called **Seed the World**. Quit SwarmScope from its tray icon first, then start this one: your achievements, countries, bans, rules and settings carry over.
 
+### New in 3.0.1
+- The Threats list in the Security tab had a bright white scrollbar, and text boxes had a white corner. Both are dark now, like everything else.
+
+Already on 3.0.0? Click **Update** in the app and it installs itself. On 2.3.x or older, download it below once.
+
 ### Download
 **`SeedTheWorld.exe`** below: one file, nothing to install. Double-click it and the dashboard opens in its own window, with a globe icon in the system tray.
 
@@ -19,5 +24,5 @@ No setup needed: if Seed the World can't reach qBittorrent, it offers to install
 - **Torrents:** health grades, stall doctor, last-seed warnings, piece map and duplicate finder
 - **Automate:** smart seeding, private tracker goals, speed schedule, game mode, disk guard, auto-move, watch folder and RSS
 - **Achievements:** 68 achievements with 342 tiers that take months or years to max out, weekly challenges, ranks and a seeder card. Coming from SwarmScope, some tiers lock again because the goals are harder; everything you've counted still counts
-- **Updates:** a new version downloads and installs itself from inside the app with one click, from this version on
+- **Updates:** a new version downloads and installs itself from inside the app with one click, from 3.0.0 on
 - **Desktop:** its own app window, tray icon, start with Windows, kill switch notifications and phone alerts (ntfy, Discord, Telegram)
