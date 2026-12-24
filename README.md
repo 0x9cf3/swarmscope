@@ -4,7 +4,7 @@
 
 # Seed the World
 
-**SEE the world you seed.** A live globe, passport and security dashboard for qBittorrent.
+A live globe and security dashboard for qBittorrent.
 
 See who you share with on a 3D globe, visit their city in Street View, collect a stamp from every country,
 and stop your torrents the moment your VPN drops.
