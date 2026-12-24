@@ -1,0 +1,27 @@
+name: patch notes
+
+# Changed patch notes go onto the release that's already out, without building the exe again
+on:
+  push:
+    branches: [main]
+    paths: [".github/release-notes.md"]
+
+permissions:
+  contents: write
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Put the notes on this version's release, if it's out
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(sed -n 's/^VERSION = "\(.*\)".*/\1/p' seedtheworld.py)"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release edit "$tag" --notes-file .github/release-notes.md
+          else
+            echo "$tag isn't released yet: its own build publishes these notes"
+          fi
