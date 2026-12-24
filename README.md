@@ -141,7 +141,7 @@ On top of the scores:
 - **Disk guard:** pauses downloads when free space runs low and resumes them when it's back.
 - **Auto-move:** sorts finished files by type (videos to one folder, disk images to another).
 - **Watch folder:** drop `.torrent` or magnet files in and they're added automatically.
-- **RSS rules:** manage qBittorrent's RSS feeds and download rules from Seed the World.
+- **RSS rules:** manage qBittorrent's RSS feeds and download rules from Seed the World. If RSS is switched off in qBittorrent, one button turns it on.
 - **Safety first:** nothing in Automate can start a torrent while the kill switch is tripped.
 
 ### 🏆 Achievements, challenges and stats

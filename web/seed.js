@@ -145,7 +145,7 @@ const SECTIONS = [["Rules", 9, "RULES", "auto ban rule new"], ["Ban list", 9, "B
   ["Weekly challenges", 7, "WEEKLY CHALLENGES", "quests points", "all"], ["Seeder card", 7, "WEEKLY CHALLENGES", "share image picture", "all"], ["All achievements", 7, "", "trophies tiers progress next", "all"], ["Latest 10 achievements", 7, "", "recent new last", "latest"], ["Received achievements", 7, "", "unlocked earned history list order all got", "got"],
   ["History", 8, "HISTORY", "days daily upload"], ["Weekly report", 8, "WEEKLY REPORT", "summary"], ["Lifetime by torrent", 8, "LIFETIME BY TORRENT", "ratio total"], ["Connection mix", 8, "CONNECTION MIX", "tcp utp ipv6"], ["Clients", 8, "CLIENTS", "programs versions"], ["Networks", 8, "NETWORKS", "isp asn provider"], ["Operating systems", 8, "OS FINGERPRINT", "windows linux mac"],
   ["Ping distribution", 8, "PING DISTRIBUTION", "latency"], ["Distance from you", 8, "DISTANCE FROM YOU", "far km"], ["Throughput", 8, "THROUGHPUT", "speed traffic chart"], ["qBittorrent internals", 8, "qBITTORRENT", "version dht cache"],
-  ["Theme", 12, "THEME", "amber ice synthwave mono netrunner colour color dark"], ["Sound", 12, "SOUND", "volume mute chime"], ["Phone alerts", 12, "PHONE ALERTS", "ntfy discord telegram notification"], ["qBittorrent connection", 12, "QBITTORRENT CONNECTION", "setup wizard login password web ui"], ["Customize", 12, "CUSTOMIZE", "colour color font size look appearance style"]];
+  ["Updates", 12, "UPDATES", "new version upgrade check download release"], ["Boot guard", 6, "KILL SWITCH", "arm at startup reboot automatic"], ["Theme", 12, "THEME", "amber ice synthwave mono netrunner colour color dark"], ["Sound", 12, "SOUND", "volume mute chime"], ["Phone alerts", 12, "PHONE ALERTS", "ntfy discord telegram notification"], ["qBittorrent connection", 12, "QBITTORRENT CONNECTION", "setup wizard login password web ui"], ["Customize", 12, "CUSTOMIZE", "colour color font size look appearance style"]];
 const VNAME = Object.fromEntries(TABS.map(([n, v]) => [v, n]));
 /** Open a view and scroll to a section by its heading. It may still be loading, so keep trying for a few seconds. */
 function jump(v, head, tries = 0) {
@@ -159,9 +159,11 @@ function jump(v, head, tries = 0) {
   if (tries >= 0) setTimeout(() => { const again = view === v && !box.isConnected; if (again) jump(v, head, -100); else if (view === v) go(); }, 700);   // late cards above it can push it down
 }
 let gsList = [], gsAt = 0, gsT = 0;
+const gsBan = (q) => { gBanQ = q; jump(9, "BAN LIST"); renderGuard(); findBans(); };
 async function gsLoad() {   // things the dashboard hasn't fetched yet
   if (Date.now() - gsT < 15000) return; gsT = Date.now();
-  const [g] = await Promise.all([pget("guard"), PL ? 0 : loadPlaces(), (async () => { if (!achData) try { achData = await (await fetch("/api/achievements", { cache: "no-store" })).json(); } catch (e) {} })()]);
+  const [g, all] = await Promise.all([pget("guard"), pget("bans"), PL ? 0 : loadPlaces(), (async () => { if (!achData) try { achData = await (await fetch("/api/achievements", { cache: "no-store" })).json(); } catch (e) {} })()]);
+  if (all && all.bans) PX.bans = all.bans;
   if (g && !g.error) PX.guard = PX.guard && view === 9 ? PX.guard : g; if ($("gs").classList.contains("on")) gsDraw();
 }
 function gsFind(q) {
@@ -177,8 +179,8 @@ function gsFind(q) {
   if (achData) group("ACHIEVEMENTS", achData.families.map((f) => ({ t: f.name, d: f.got ? `${f.tiers[f.got - 1].name} · ${f.got} / ${f.tiers.length}` : "not yet", k: f.cat + " " + f.how + " " + f.tiers.map((t) => t.desc).join(" ") + " achievement", go: () => openAch(f.id) })), 5, (x) => { achTab = "all"; achQ = x; achCat = "ALL"; achShow = "all"; jump(7); if (achData) renderAch(); });
   if (PL) { const st = Object.fromEntries(PL.stamps.map((s) => [s.cc, s])); group("COUNTRIES", PL.countries.map((c) => ({ t: c.n, d: (aggAll[c.cc] ? aggAll[c.cc] + " connected · " : "") + (st[c.cc] ? "stamp #" + st[c.cc].n : "no stamp yet"), k: c.cc + " " + (c.ct || "") + " " + ((st[c.cc] || {}).city || "") + " country", go: () => stampOpen(c.cc) })), 5, (x) => { ppQ = x; ppShow = "all"; jump(13); renderPass(); }); }
   if (S) { group("PEERS", S.peers.map((p) => ({ t: `${p.ip}:${p.port}`, d: [p.city, p.co || p.cc].filter(Boolean).join(", ") + " · " + p.cl, k: [p.host, p.city, p.co, p.cc, p.isp, p.asn, p.cl, "peer"].join(" "), go: () => openPeer(p.h, p.k) })), 5, (x) => { jump(5); pSearch = x.toLowerCase(); $("pSearch").value = x; renderPeersView(); });
-    group("TORRENTS", S.torrents.map((t) => ({ t: t.name, d: `${donePc(t.pg)}% · ${t.peers} peers`, k: "torrent " + (t.state || ""), go: () => { tOpen.add(t.h); jump(10); const w = (n) => { const c = document.querySelector(`#v10 [data-th="${CSS.escape(t.h)}"]`); if (c) { c.scrollIntoView({ block: "center" }); c.classList.add("found"); if (!tPieces[t.h]) pget("pieces", "&h=" + encodeURIComponent(t.h)).then((p) => { tPieces[t.h] = p && p.b ? p : { n: 0, have: 0, b: [] }; renderTor(); }); } else if (n) setTimeout(() => w(n - 1), 100); }; w(40); } })), 5); }
-  if (PX.guard) { group("BANNED", PX.guard.bans.map((b) => ({ t: b.ip, d: b.reason || "", k: [b.cl, b.cc, b.isp, b.note, b.src, "ban banned"].join(" "), go: () => { gBanQ = b.ip; jump(9, "BAN LIST"); if (view === 9 && PX.guard) renderGuard(); } })), 4, (x) => { gBanQ = x; jump(9, "BAN LIST"); renderGuard(); });
+    group("TORRENTS", S.torrents.map((t) => ({ t: t.name, d: `${donePc(t.pg)}% · ${t.peers} peers`, k: "torrent " + (t.state || ""), go: () => { tOpen.add(t.h); jump(10); const w = (n) => { const c = document.querySelector(`#v10 [data-th="${CSS.escape(t.h)}"]`); if (c) { c.scrollIntoView({ block: "center" }); c.classList.add("found"); if (!tPieces[t.h]) loadPieces(t.h); } else if (n) setTimeout(() => w(n - 1), 100); }; w(40); } })), 5); }
+  if (PX.guard) { group("BANNED", (PX.bans || PX.guard.bans).map((b) => ({ t: b.ip, d: b.reason || "", k: [b.cl, b.cc, b.isp, b.note, b.src, "ban banned"].join(" "), go: () => gsBan(b.ip) })), 4, gsBan);
     group("YOUR RULES", PX.guard.rules.map((r) => ({ t: r.name, d: r.on ? "on" : "off", k: "rule guard ban", go: () => jump(9, "RULES") })), 4); }
   group("DO", [["Place of the day", "see today's place street view", podOpen], ["Show or hide the terminal", "log live wire", toggleTerm], ["Show or hide the side panel", "rail world", toggleRail],
     [achMute ? "Turn achievement pop-ups on" : "Turn achievement pop-ups off", "bell mute sound notifications", () => $("bellBtn").click()], ["Reset the whole look", "customize colours font size original default", () => { if (confirm("Put every colour, size, font and the theme back to the original?")) lkReset(); }], ["Show every peer again", "clear focus filter", () => dropFX()], ["Look for a new version", "update updates upgrade check version download release", () => { jump(12, "UPDATES"); updDo("check"); }]]
@@ -187,7 +189,7 @@ function gsFind(q) {
 }
 function gsDraw() {
   const q = $("gsIn").value.trim(), box = $("gsRes");
-  let g = q ? gsFind(q) : [{ name: "JUMP TO", items: ["Ban list", "Rules", "Received achievements", "Latest 10 achievements", "Kill switch", "Customize", "Passport"].map((n) => gsFind(n)[0].items[0]) }];
+  let g = q ? gsFind(q) : [{ name: "JUMP TO", items: ["Kill switch", "Leak test", "Rules", "Ban list", "Updates", "Passport", "Latest 10 achievements", "Customize"].map((n) => gsFind(n)[0].items[0]) }];
   gsList = g.flatMap((x) => x.items); gsAt = Math.min(gsAt, Math.max(0, gsList.length - 1));
   let i = -1;
   box.innerHTML = gsList.length ? g.map((x) => `<div class="gsg">${x.name}</div>${x.items.map((it) => { i++; return `<div class="gsi${i === gsAt ? " on" : ""}${it.more ? " more" : ""}" role="option" aria-selected="${i === gsAt}" data-gi="${i}"><b>${esc(it.t)}</b><span>${esc(it.d || "")}</span></div>`; }).join("")}`).join("")

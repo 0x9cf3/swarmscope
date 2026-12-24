@@ -52,7 +52,7 @@ import urllib.request
 import webbrowser
 from datetime import datetime, timedelta, timezone
 
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 FROZEN = bool(getattr(sys, "frozen", False))  # running as SeedTheWorld.exe (PyInstaller)
 WEB = os.path.join(getattr(sys, "_MEIPASS", HERE), "web")
@@ -127,7 +127,7 @@ SHAPES = {
     "plus.json": {
         "banlist": {"": {"t!": _time, "until": (_time,), "reason": _text, "note": _text, "cl": _text, "cc": _text, "city": _text,
                          "isp": _text, "asn": _text, "src": _text, "score": (NUM,)}},
-        "history": {"_day": str, "": {"": NUM}}, "disk_stopped": [str],
+        "history": {"_day": str, "_cc": [str], "": {"": NUM}}, "disk_stopped": [str],
         "week": {"key!": str, "c!": {"": NUM}, "done!": [str], "ul0": (NUM,), "seen": {"cc!": [str], "enc!": NUM}, "night0": NUM}},
     "achievements.json": {
         "unlocked": {"": _got}, "regions": {"": dict(_got, **{"n!": NUM})}, "continents": {"": _got}, "vals": {"": NUM},
@@ -243,6 +243,11 @@ def is_public(ip):
 
 def ip_hash(ip):
     return hashlib.sha1(("swarmscope:" + ip).encode()).hexdigest()[:12]
+
+
+def many(n, one, more=None):
+    """1 torrent, 2 torrents"""
+    return "%s %s" % ("{:,}".format(n), one if n == 1 else more or one + "s")
 
 
 def sentence(s):
@@ -384,6 +389,10 @@ def decode_peer_id(pid):
 
 class QbError(Exception):
     pass
+
+
+class QbRefused(QbError):
+    """It answered, and it doesn't want this torrent."""
 
 
 REJECTED_MSG = ("qBittorrent rejected the username or password. Seed the World stopped trying, so qBittorrent doesn't "
@@ -571,7 +580,8 @@ class QBittorrent:
         """Add addresses to qBittorrent's manual ban list without needing them to be connected."""
         cur = (self.call("app/preferences") or {}).get("banned_IPs") or ""
         have = [x.strip() for x in cur.replace(";", "\n").splitlines() if x.strip()]
-        add = [ip for ip in ips if ip not in have]
+        known = set(have)
+        add = [ip for ip in ips if ip not in known]
         if add:
             self.set_prefs({"banned_IPs": "\n".join(have + add)})
         return len(add)
@@ -579,7 +589,8 @@ class QBittorrent:
     def unban(self, ips):
         cur = (self.call("app/preferences") or {}).get("banned_IPs") or ""
         have = [x.strip() for x in cur.replace(";", "\n").splitlines() if x.strip()]
-        keep = [x for x in have if x not in set(ips)]
+        gone = set(ips)
+        keep = [x for x in have if x not in gone]
         if len(keep) != len(have):
             self.set_prefs({"banned_IPs": "\n".join(keep)})
         return len(have) - len(keep)
@@ -594,7 +605,7 @@ class QBittorrent:
         refused = lambda b: b.strip().lower().startswith(b"fail")      # it answers 200 "Fails." when it can't use the torrent
         if urls:
             if refused(self.post("torrents/add", {"urls": urls})):
-                raise QbError("qBittorrent refused it")
+                raise QbRefused("qBittorrent refused it")
             return
         bnd = "----SeedTheWorld%d" % random.randint(10 ** 8, 10 ** 9)
         body = ("--%s\r\nContent-Disposition: form-data; name=\"torrents\"; filename=\"%s\"\r\n"
@@ -606,13 +617,13 @@ class QBittorrent:
             try:
                 with self.opener.open(req, timeout=15) as r:
                     if refused(r.read(4096)):
-                        raise QbError("qBittorrent refused it")
+                        raise QbRefused("qBittorrent refused it")
                 return
             except urllib.error.HTTPError as e:
                 if e.code in (401, 403) and attempt == 0:
                     self.login()
                     continue
-                raise QbError("qBittorrent refused the torrent (HTTP %d)" % e.code)
+                raise (QbRefused if e.code in (400, 409, 413, 415, 422) else QbError)("qBittorrent refused the torrent (HTTP %d)." % e.code)
             except (urllib.error.URLError, socket.timeout, OSError):
                 raise QbError("Can't reach the qBittorrent Web UI at %s." % self.url)
 
@@ -2388,14 +2399,15 @@ class KillSwitch:
         # the adapter you picked, else the one qBittorrent is bound to (friendly name, then its internal id)
         for want, strict in ((self.iface, True), (pr.get("current_interface_name"), True),
                              (pr.get("current_network_interface"), False)):
-            want = (want or "").lower().strip().strip("{}")
+            said = (want or "").strip()
+            want = said.lower().strip("{}")
             if not want:
                 continue
             for a in self.adapters:
                 if want in (a["name"].lower(), a["desc"].lower(), a["guid"].lower().strip("{}")):
                     return a
             if strict and self.adapters:
-                return {"name": want, "desc": "adapter not found", "guid": "", "up": False}
+                return {"name": said, "desc": "adapter not found", "guid": "", "up": False}
         vpns = [a for a in self.adapters if is_vpn_adapter(a)]
         up = [a for a in vpns if a["up"]]
         a = (up or vpns or [None])[0]
@@ -2506,7 +2518,7 @@ class KillSwitch:
             if hashes:
                 self.eng.src.stop(hashes)
             self.stopped = hashes
-            self._note("alert", "TRIPPED: %s → stopped %d torrent(s)" % (why, len(hashes)))
+            self._note("alert", "TRIPPED: %s → stopped %s" % (why, many(len(hashes), "torrent")))
         except Exception as e:
             self.retry = True
             self._note("alert", "TRIPPED: %s, but stopping torrents failed: %s. Trying again every 2 s" % (why, e))
@@ -2522,9 +2534,9 @@ class KillSwitch:
             return
         self.stopped = self.stopped + new
         if self.retry:
-            self._note("alert", "stopped %d torrent(s) after trying again" % len(hashes))
+            self._note("alert", "stopped %s after trying again" % many(len(hashes), "torrent"))
         elif new:
-            self._note("alert", "stopped %d more torrent(s): the VPN is still away" % len(new))
+            self._note("alert", "stopped %s: the VPN is still away" % many(len(new), "more torrent"))
         self.retry = False
 
     def _recover(self):
@@ -2532,7 +2544,7 @@ class KillSwitch:
         if self.resume and self.stopped:
             try:
                 self.eng.src.start(self.stopped)
-                self._note("ok", "VPN back for 15 s → restarted the %d torrent(s) it had stopped" % n)
+                self._note("ok", "VPN back for 15 s → restarted the %s it had stopped" % many(n, "torrent"))
             except Exception as e:      # stay tripped, so the next check tries again
                 if not self.start_failed:
                     self._note("alert", "restarting torrents failed: %s. Trying again every 2 s" % e)
@@ -2541,7 +2553,7 @@ class KillSwitch:
         elif not n:
             self._note("ok", "VPN back. There were no torrents to restart")
         else:
-            self._note("ok", "VPN back. %d torrent(s) stay stopped (auto-restart is off)" % n)
+            self._note("ok", "VPN back. %s stopped (auto-restart is off)" % many(n, "torrent stays", "torrents stay"))
         self.tripped, self.stopped, self.healthy_since, self.start_failed = False, [], None, False
 
     def set(self, d):
@@ -2751,6 +2763,10 @@ class Engine:
             for c in list(self.conns.values()) + list(pl.trk.values()):
                 k = "t0" if "t0" in c else "t"
                 c[k] = mv(c[k])
+            pl.bl_retry.clear()
+            for c in self.conns.values():
+                if c.get("full"):
+                    c["full"] = (mv(c["full"][0]), c["full"][1])
             for x in [self.churn, self.pending, self.hist] + [c[k] for c in self.conns.values() for k in ("prog", "hist")]:
                 for i, v in enumerate(list(x)):
                     x[i] = (mv(v[0]),) + tuple(v[1:])
@@ -3161,6 +3177,7 @@ class Engine:
                 self.emit("rdns", ip=ip, host=host)
 
     def geo_worker(self):
+        down = False
         while True:
             time.sleep(0.5)
             with self.lock:
@@ -3170,9 +3187,14 @@ class Engine:
             try:
                 res = self.src.geo_lookup(batch) if self.demo else self.geo_api.lookup(batch)
             except Exception as e:
-                self.emit("sys", msg="geo lookup failed (%s); retrying in 30 s" % e.__class__.__name__)
+                if not down:
+                    self.emit("sys", msg="geo lookup failed (%s); trying again every 30 s" % e.__class__.__name__)
+                down = True
                 time.sleep(30)
                 continue
+            if down:
+                down = False
+                self.emit("sys", msg="geo lookups work again")
             t = now()
             with self.lock:
                 self.stats["geo_batches"] += 1
@@ -3337,7 +3359,7 @@ class Engine:
                 "climit": round(pv["dist"] / 100, 1) if pv.get("dist") is not None else None,
                 "eff": round(pv["dist"] / 100 / pg["rtt"] * 100, 1) if pg.get("rtt") and pv.get("dist") else None,
                 "local_time": lt, "first_seen": m.get("first"), "connected_since": c.get("t0"),
-                "reconnects": max(0, (m.get("conns") or 1) - 1), "peak_dl": c.get("peak_dl"), "peak_ul": c.get("peak_ul"),
+                "reconnects": reconnects(m), "peak_dl": c.get("peak_dl"), "peak_ul": c.get("peak_ul"),
                 "hist": list(c.get("hist") or [])[-120:], "pings": list(m.get("pings") or []), "ping": pg,
                 "est": est, "torrent": tor.get("name"), "torrent_size": size, "other_torrents": others,
                 "home": self.home, "ip_version": 6 if ":" in pv["ip"] else 4,
@@ -3426,7 +3448,7 @@ class Engine:
                 20, "qBittorrent")
         ks = self.ks
         if ks.tripped:
-            add("ks", "Seed the World kill switch", "fail", "Tripped: %s. %d torrent(s) stopped." % (ks.reason, len(ks.stopped)),
+            add("ks", "Seed the World kill switch", "fail", "Tripped: %s. %s stopped." % (ks.reason, many(len(ks.stopped), "torrent")),
                 "Reconnect the VPN. Seed the World restarts the torrents 15 s after it's healthy" +
                 ("." if ks.resume else " (auto-restart is off: start them in qBittorrent)."), 10, "here")
         elif ks.armed:
@@ -3527,8 +3549,8 @@ class Engine:
                 "swarm. Private torrents turn them off on their own.", None, 0)
         if n:
             add("flagged", "Leech clients connected", "warn" if flagged else "pass",
-                ("%d connected peer(s) use offline-downloader or leech clients (Xunlei, QQ, Baidu…) that take and "
-                 "rarely give back." % flagged) if flagged else "None connected right now.",
+                ("%s with an offline-downloader or leech client (Xunlei, QQ, Baidu…), which take and rarely give back."
+                 % many(flagged, "connected peer")) if flagged else "None connected right now.",
                 "Ban them in the THREATS panel, or turn on auto-ban." if flagged else None, 4, "here")
         wsum = sum(c["w"] for c in out if c["status"] != "info")
         got = sum(c["w"] * {"pass": 1, "warn": 0.5}.get(c["status"], 0) for c in out if c["status"] != "info")
@@ -3546,6 +3568,9 @@ class Engine:
         with self.lock:
             for h, k in keys:
                 p = (self.tabs.get(h) or {}).get("peers", {}).get(k)
+                ip, _, port = k.rpartition(":")
+                if p is None and not auto and port.isdigit() and ip.strip("[]") in self.ipmeta:
+                    p = {"port": int(port)}      # it left between the look and the click: ban it all the same, it may be back in a minute
                 if p is not None:
                     recs.append((k, self._peer_view(h, k, p, t)))
         if not recs:
@@ -3578,7 +3603,7 @@ class Engine:
             plain_cl = collections.Counter(p["cl"].split(" ")[0] if p["cl"] else "?" for p in peers if not p["enc"])
             enc_cl = collections.Counter(p["cl"].split(" ")[0] if p["cl"] else "?" for p in peers if p["enc"])
             cc_exp = collections.Counter(p["co"] or p["cc"] or "?" for p in peers).most_common(8)
-            ipc = collections.Counter(p["ip"] for p in peers)
+            ipc = collections.Counter((p["h"], p["ip"]) for p in peers)
             idle_s = 60 if self.demo else 300
             watchers = []
             for p in peers:
@@ -3590,10 +3615,10 @@ class Engine:
                     why.append("datacenter IP, has 0%% of the file and hasn't sent or taken a byte in %s" % fmt_dur(p["age"]))
                 elif sits and p["age"] >= idle_s * 3:
                     why.append("0%% of the file and no data either way for %s" % fmt_dur(p["age"]))
-                if ipc[p["ip"]] >= 3:
-                    why.append("%d connections from this one IP" % ipc[p["ip"]])
+                if ipc[p["h"], p["ip"]] >= 3:
+                    why.append("%d connections from this one IP to one torrent" % ipc[p["h"], p["ip"]])
                 m = self.ipmeta.get(p["ip"]) or {}
-                rc = max(0, (m.get("conns") or 1) - 1)
+                rc = reconnects(m)
                 if rc >= 6:
                     why.append("reconnected %d times" % rc)
                 if why:
@@ -3606,7 +3631,7 @@ class Engine:
                 x["ip"], x.get("isp") or "?", " (VPN)" if x["prot"] else " (this app only, around the VPN)" if x.get("out") else " (home network)")} for x in self.ip_hist]
             tl.sort(key=lambda x: -x["t"])
             wr = self.plus.watch_rule() or dict(WATCH_RULE, on=False)
-            return {"sec": sec, "ks": self.ks.status(), "autoban": self.autoban,
+            return {"sec": sec, "ks": self.ks.status(), "autoban": self.autoban, "boot_guard": bool(self.plus.cfg.get("boot_guard")),
                     "autoban_w": {"on": bool(wr.get("on")), "dur": wr.get("dur") or 0}, "bans": list(self.bans)[:60],
                     "watchers": watchers[:40], "ip_hist": list(self.ip_hist), "timeline": tl[:60], "idle_s": idle_s,
                     "flagged": flagged, "plain_by_client": plain_cl.most_common(8), "enc_by_client": enc_cl.most_common(8),
@@ -3852,6 +3877,11 @@ FAM_NAME = {"qb": "qBittorrent", "ut": "µTorrent/BitTorrent", "tr": "Transmissi
 FAM_COMPAT = {("de", "lt"), ("lt", "de"), ("rt", "lt"), ("lt", "rt"), ("qb", "lt")}
 
 
+def reconnects(m):
+    """How often an address came back. Its first connection to each torrent you share with it isn't a reconnect."""
+    return max(0, (m.get("conns") or 0) - max(1, len(m.get("torrents") or ())))
+
+
 def client_fam(s):
     low = (s or "").lower()
     for kw, fam in CLIENT_FAMS:
@@ -4035,9 +4065,10 @@ class Plus:
         self.lock = threading.RLock()
         self.sc = {}
         self.timers = collections.defaultdict(float)
-        self.ban_dirty = False
+        self.ban_dirty = self.cfg_dirty = False
         self.log = collections.deque(maxlen=120)
         self.bl = {4: ([], []), 6: ([], [])}
+        self.bl_parts, self.bl_retry, self.bl_lock = {}, {}, threading.Lock()      # by address: ranges; (failures, next try)
         self.bl_hits = collections.Counter()
         self.isp = collections.deque(maxlen=1440)
         self.prev_bytes = {}
@@ -4048,7 +4079,7 @@ class Plus:
         # what we changed in qBittorrent and still have to undo, also if the app was closed in between
         self.alt_by_us = True if d.get("alt_by_us") is True else None      # "kept": it was already on, so leave it on
         self.disk_stopped = [h for h in d.get("disk_stopped") or [] if isinstance(h, str)]
-        self.hr_t = {}
+        self.hr_t, self.watch_done = {}, {}
         self.completed = []
         self.today_ips = None
         self.today_cc = set()
@@ -4140,10 +4171,13 @@ class Plus:
             self._watch_folder()
         while self.completed:
             self._auto_move(self.completed.pop(0))
-        if t - self.timers["bl"] >= 3600:
+        if t - self.timers["bl"] >= 60:
             self.timers["bl"] = t
-            if any(not 0 <= t - (s.get("t") or 0) <= DAY for s in self.cfg["bl"]["subs"] if s.get("on")):
+            if any(self._bl_due(s) for s in self.cfg["bl"]["subs"]) and not self.bl_lock.locked():
                 threading.Thread(target=self._bl_load, daemon=True).start()
+        if self.cfg_dirty:
+            self.cfg_dirty = False
+            self.e._saving(self.save_cfg)
         if self.ban_dirty:
             self.ban_dirty = False
             self.e._saving(lambda: self.save(light=True))
@@ -4153,13 +4187,19 @@ class Plus:
 
     # ---------------------------------------------------------------- Peer Guard
     def _liars(self):
-        e = self.e
+        e, t = self.e, now()
         for (h, k), c in e.conns.items():
             p = (e.tabs.get(h) or {}).get("peers", {}).get(k)
             if not p:
                 continue
-            if (p.get("progress") or 0) >= 0.9999 and (p.get("up_speed") or 0) > 0:
-                c["lie"] = c.get("lie", 0) + 1
+            if (p.get("progress") or 0) < 0.9999:
+                c.pop("full", None)
+            else:      # one that has just finished still gets its last blocks for a moment: only what comes later counts
+                up, full = p.get("uploaded") or 0, c.get("full")
+                if not full or t - full[0] < (5 if self.demo else 30):
+                    c["full"] = (full[0] if full else t, up)
+                elif up > full[1]:
+                    c["full"], c["lie"] = (full[0], up), c.get("lie", 0) + 1
             pr = c.get("prog") or ()
             if len(pr) >= 2 and pr[-1][1] < max(x[1] for x in pr) - 0.02:
                 c["back"] = True
@@ -4182,7 +4222,10 @@ class Plus:
 
     def _score_all(self, peers):
         e = self.e
-        ipc = collections.Counter(p["ip"] for p in peers)
+        ipc, traded = collections.Counter(), collections.Counter()
+        for p in peers:
+            ipc[p["h"], p["ip"]] += 1      # per torrent: sharing several torrents with you is nothing odd
+            traded[p["ip"]] += (p["tdl"] or 0) + (p["tul"] or 0)
         idle_s = 60 if self.demo else 300
         crawl = set(a.upper() for a in self.cfg["crawl"]["asns"])
         sc = {}
@@ -4205,10 +4248,10 @@ class Plus:
                 tags.append("watcher")
             elif sits and p["age"] >= idle_s * 3:
                 s += 20; why.append("0%% and no data either way for %s" % fmt_dur(p["age"])); tags.append("watcher")
-            if ipc[p["ip"]] >= 3:
-                s += 15; why.append("%d connections from one IP" % ipc[p["ip"]])
+            if ipc[p["h"], p["ip"]] >= 3:
+                s += 15; why.append("%d connections from one IP to one torrent" % ipc[p["h"], p["ip"]])
             m = e.ipmeta.get(p["ip"]) or {}
-            rc = max(0, (m.get("conns") or 1) - 1)
+            rc = reconnects(m)
             if rc >= 6:
                 s += 15; why.append("reconnected %d times" % rc)
             bl = self.bl_match(p["ip"])
@@ -4218,7 +4261,7 @@ class Plus:
             if asn and asn in crawl:
                 s += 30; why.append("its network %s is on your crawler list" % asn); tags.append("crawler")
             pf = self.profiles.get(ip_hash(p["ip"]))
-            if pf and len(pf[4]) >= 3 and idle and pf[5] == 0:
+            if pf and len(pf[4]) >= 3 and not traded[p["ip"]] and pf[5] == 0:
                 s += 20; why.append("seen in %d of your torrents and never traded data" % len(pf[4]))
             sc[(p["h"], p["k"])] = {"s": min(100, s), "why": why, "tags": tags}
         self.sc = sc
@@ -4300,10 +4343,12 @@ class Plus:
                                                        (" +%d more" % (len(hit) - 3) if len(hit) > 3 else "")))
                     self.save_cfg()
         if self.cfg["bl"].get("auto_ban"):
-            hit = [p for p in peers if p["ip"] not in self.banlist and p["ip"] not in done and self.bl_match(p["ip"])][:50]
-            if hit:
-                self.e.ban([(p["h"], p["k"]) for p in hit], auto=True, reason="blocklist", src="blocklist")
-                self.note("blocklist auto-ban: %d peer(s)" % len(hit))
+            # many lists hold the private ranges too: never your own network
+            hit = [p for p in peers if p["ip"] not in self.banlist and p["ip"] not in done and
+                   (self.demo or is_public(p["ip"])) and self.bl_match(p["ip"])][:50]
+            n = self.e.ban([(p["h"], p["k"]) for p in hit], auto=True, reason="blocklist", src="blocklist") if hit else 0
+            if n:
+                self.note("blocklist auto-ban: %s" % many(n, "peer"))
         with self.lock:
             self.e.ach._bump("rules_on", sum(1 for r in self.cfg["rules"] if r.get("on")))
 
@@ -4328,12 +4373,20 @@ class Plus:
                 # only hosting networks: one odd peer at home must not put its whole internet provider on the list
                 if self.cfg["crawl"].get("learn") and pv.get("dc") and asn.startswith("AS") and asn not in self.cfg["crawl"]["asns"]:
                     self.cfg["crawl"]["asns"].append(asn)
+                    self.cfg_dirty = True
                     self.log.appendleft({"t": now(), "msg": "crawler list: learned %s from a banned watcher" % asn})
             if "fake" in sc["tags"] or "liar" in sc["tags"]:
                 a._bump("fakes", a.vals.get("fakes", 0) + 1)
         if sc["s"] >= 60:
             self.alert("threat", "Threat banned: %s (%s), score %d. %s" % (
                 pv["ip"], pv.get("cl") or "?", sc["s"], "; ".join(sc["why"][:2])))
+
+    def find_bans(self, q=""):
+        """The ban list, newest first: all of it, or the ones with q in them."""
+        q = q.strip().lower()
+        return sorted(({"ip": ip, **b} for ip, b in list(self.banlist.items()) if not q or q in " ".join(
+            str(x or "") for x in [ip] + [b.get(k) for k in ("reason", "cl", "cc", "isp", "note", "src")]).lower()),
+            key=lambda b: -b.get("t", 0))
 
     def unban(self, ips):
         ips = [ip for ip in ips if _ip_int(ip)[0]]
@@ -4357,41 +4410,50 @@ class Plus:
                     for ip in due:
                         self.banlist.pop(ip, None)
                 self.ban_dirty = True
-                self.note("temporary ban ended for %d address(es)" % len(due))
+                self.note("temporary ban ended for %s" % many(len(due), "address", "addresses"))
             except QbError as x:
                 self.note("couldn't lift expired bans: %s" % x, "err")
 
     def import_bans(self, text, note=""):
-        ips = []
+        ips = {}
         for tok in text.replace(",", "\n").split():
-            tok = tok.strip().strip("[]")
             try:
-                a = ipaddress.ip_address(tok)
+                a = ipaddress.ip_address(tok.strip("[]"))
             except ValueError:
                 continue
             if a.is_private and not str(a).startswith(("192.0.2.", "198.51.100.", "203.0.113.", "2001:db8:")) or \
                     a.is_loopback or a.is_link_local or a.is_unspecified or a.is_multicast:
                 continue   # never ban your own network (the RFC 5737 / 3849 demo ranges are allowed)
-            if tok not in ips:
-                ips.append(tok)
-        ips = ips[:5000]
+            ips[str(a)] = 1      # written the way qBittorrent writes it: 2001:DB8::1 is 2001:db8::1
+        had = sum(1 for ip in ips if ip in self.banlist)
+        ips = [ip for ip in ips if ip not in self.banlist]
+        ips, over = ips[:5000], len(ips[5000:])
         if not ips:
-            return 0
+            return {"n": 0, "had": had, "over": 0}
         self.e.src.ban_ips(ips)
         with self.lock:
             for ip in ips:
                 self.banlist.setdefault(ip, {"t": now(), "until": 0, "reason": "imported", "note": note, "src": "import"})
             self.ban_dirty = True
-        self.note("imported %d banned address(es)" % len(ips))
-        return len(ips)
+        self.note("imported %s" % many(len(ips), "banned address", "banned addresses"))
+        return {"n": len(ips), "had": had, "over": over}
 
     # ---------------------------------------------------------------- blocklists
+    def _bl_due(self, s):
+        """Not loaded yet, or a day old. After a failure: a minute later, then 2, 4, 8 … up to every 6 hours."""
+        u = s["url"]
+        return bool(s.get("on")) and now() >= self.bl_retry.get(u, (0, 0))[1] and (
+            u not in self.bl_parts or bool(s.get("err")) or not 0 <= now() - (s.get("t") or 0) <= DAY)
+
     def _bl_load(self):
-        merged = {4: [], 6: []}
+        """Fetch the lists that are due and put them all together. One that can't be fetched keeps the ranges it had."""
+        with self.bl_lock:
+            self._bl_fetch()
+
+    def _bl_fetch(self):
         for s in self.cfg["bl"]["subs"]:
-            if not s.get("on"):
+            if not self._bl_due(s):
                 continue
-            name = s.get("name") or urllib.parse.urlsplit(s["url"]).hostname or "list"
             try:
                 if s["url"].startswith("demo://"):
                     text = "Demo watchers:203.0.113.200-203.0.113.254\n# demo list\n198.51.100.240/29\n"
@@ -4407,11 +4469,22 @@ class Plus:
                         raise ValueError("zip files aren't supported: use the plain or .gz version of the list")
                     text = raw.decode("utf-8", "replace")
                 rng = parse_blocklist(text)
-                for v in (4, 6):
-                    merged[v] += [(a, b, name) for a, b in rng[v]]
+                if not rng[4] and not rng[6]:
+                    raise ValueError("no address ranges in it: is it the address of the list itself?")
+                self.bl_parts[s["url"]] = rng
+                self.bl_retry.pop(s["url"], None)
                 s.update(n=len(rng[4]) + len(rng[6]), t=now(), err=None)
             except Exception as x:
-                s.update(err=str(x)[:160], t=now())
+                n = self.bl_retry.get(s["url"], (0, 0))[0]
+                self.bl_retry[s["url"]] = (n + 1, now() + min(6 * 3600, 60 * 2 ** min(n, 9)))
+                s.update(err=str(x)[:160])
+        subs = list(self.cfg["bl"]["subs"])
+        self.bl_parts = {u: r for u, r in self.bl_parts.items() if any(s["url"] == u for s in subs)}
+        merged = {4: [], 6: []}
+        for s in subs:
+            name, rng = s.get("name") or urllib.parse.urlsplit(s["url"]).hostname or "list", self.bl_parts.get(s["url"])
+            for v in (4, 6) if s.get("on") and rng else ():
+                merged[v] += [(a, b, name) for a, b in rng[v]]
         new = {}
         for v in (4, 6):
             lst = sorted(merged[v])
@@ -4428,7 +4501,7 @@ class Plus:
         prot = kind == "vpn"
         st = {"vpn": "pass", "leak": "fail", "home": "fail"}.get(sh["state"], "info")
         steps.append(("Where torrents go", st, sentence(sh["why"]) + (
-            ". Peers see your home address even though the VPN is on. Lock qBittorrent to the VPN below." if sh["state"] == "leak" else ".")))
+            ". Peers see your home address even though the VPN is on. Lock qBittorrent to your VPN adapter: the yellow button on this page does it." if sh["state"] == "leak" else ".")))
         if not o:
             steps.append(("Public IP", "info", "Not checked: geo lookups are off (--no-geo)." if not e.geo_enabled else
                           "No service answers right now, so it's unknown. Seed the World keeps trying."))
@@ -4547,6 +4620,7 @@ class Plus:
             t = e.torrents.get(h)
             if not t:
                 continue
+            mine = {}      # host -> does any of its addresses work, for this torrent
             for x in d["list"]:
                 u = x.get("url") or ""
                 if "://" not in u:
@@ -4561,14 +4635,15 @@ class Plus:
                 r = rows.setdefault(host, {"host": host, "scheme": pu.scheme, "passkey": False, "torrents": 0,
                                            "working": 0, "failing": 0, "private": 0, "msg": ""})
                 r["passkey"] = r["passkey"] or passkey
-                r["torrents"] += 1
-                if x.get("status") == 2:
-                    r["working"] += 1
-                elif x.get("status") in TRK_BAD:
-                    r["failing"] += 1
+                mine[host] = max(mine.get(host, 0), 2 if x.get("status") == 2 else 1 if x.get("status") in TRK_BAD else 0)
+                if x.get("status") in TRK_BAD:
                     r["msg"] = x.get("msg") or r["msg"]
-                if t.get("private"):
-                    r["private"] += 1
+            for host, st in mine.items():
+                r = rows[host]
+                r["torrents"] += 1
+                r["working"] += st == 2
+                r["failing"] += st == 1
+                r["private"] += bool(t.get("private"))
         out = []
         vpn = self.vpn_on()
         for r in rows.values():
@@ -4758,8 +4833,10 @@ class Plus:
     def would_stop(self):
         c = self.cfg["seed"]
         out = []
-        for h, t in self.e.torrents.items():
-            if (t.get("progress") or 0) < 1 or t.get("private"):
+        with self.e.lock:
+            torrents = list(self.e.torrents.values())
+        for t in torrents:
+            if (t.get("progress") or 0) < 1 or t.get("private") or (t.get("state") or "").startswith(("stopped", "paused")):
                 continue
             keep = (t.get("num_complete") or 0) <= int(c["rare"])
             if (t.get("ratio") or 0) >= float(c["ratio"]) and (t.get("seeding_time") or 0) >= float(c["min_h"]) * 3600:
@@ -4778,7 +4855,8 @@ class Plus:
                     continue
                 st = t.get("state") or ""
                 met = (t.get("seeding_time") or 0) >= float(c["min_h"]) * 3600 or (t.get("ratio") or 0) >= float(c["ratio"])
-                if st.startswith(("stopped", "paused")) and not met and now() - self.hr_t.get(h, 0) > 600:
+                if st.startswith(("stopped", "paused")) and not met and \
+                        now() - self.hr_t.get(h, 0) > (600 if c.get("restart") else DAY):      # a warning only: once a day
                     self.hr_t[h] = now()
                     go.append((h, t.get("name"), (t.get("seeding_time") or 0) / 3600))
         if go and c.get("restart"):
@@ -4800,9 +4878,9 @@ class Plus:
             except (KeyError, ValueError):
                 continue
             days = w.get("days") or []
-            if a <= b and lt.tm_wday in days and a <= cur < b:
+            if a < b and lt.tm_wday in days and a <= cur < b:
                 return True
-            if a > b and ((lt.tm_wday in days and cur >= a) or ((lt.tm_wday - 1) % 7 in days and cur < b)):
+            if a >= b and ((lt.tm_wday in days and cur >= a) or ((lt.tm_wday - 1) % 7 in days and cur < b)):
                 return True
         return False
 
@@ -4843,22 +4921,24 @@ class Plus:
     def _disk_guard(self):
         c = self.cfg["disk"]
         free = self.e.server.get("free_space_on_disk")
+        if not c["on"] and self.disk_stopped:      # switched off: what it stopped is yours to start again
+            self.disk_stopped, self.ban_dirty = [], True
         if not c["on"] or free is None:
             return
         lim = float(c["min_gb"]) * GiB
         if free < lim:
             with self.e.lock:
                 hs = [h for h, t in self.e.torrents.items() if (t.get("progress") or 0) < 1 and (t.get("state") or "") in (
-                    "downloading", "stalledDL", "metaDL", "forcedDL", "queuedDL", "checkingDL")]
+                    "downloading", "stalledDL", "metaDL", "forcedMetaDL", "forcedDL", "queuedDL", "checkingDL", "allocating")]
             if hs:
                 self.e.src.stop(hs)
                 self.disk_stopped += [h for h in hs if h not in self.disk_stopped]
                 self.ban_dirty = True
-                self._act("disk guard: only %s free, stopped %d download(s)" % (fmt_bytes(free), len(hs)))
-                self.alert("done", "Disk almost full (%s free): Seed the World stopped %d download(s)." % (fmt_bytes(free), len(hs)))
+                self._act("disk guard: only %s free, stopped %s" % (fmt_bytes(free), many(len(hs), "download")))
+                self.alert("done", "Disk almost full (%s free): Seed the World stopped %s." % (fmt_bytes(free), many(len(hs), "download")))
         elif self.disk_stopped and free > lim * 1.2 and c.get("resume") and not self.e.ks.tripped:
             self.e.src.start(self.disk_stopped)
-            self._act("disk guard: %s free again, restarted %d download(s)" % (fmt_bytes(free), len(self.disk_stopped)))
+            self._act("disk guard: %s free again, restarted %s" % (fmt_bytes(free), many(len(self.disk_stopped), "download")))
             self.disk_stopped, self.ban_dirty = [], True
 
     def on_complete(self, h, name):
@@ -4903,28 +4983,45 @@ class Plus:
             low = fn.lower()
             full = os.path.join(p, fn)
             try:
-                if os.path.getsize(full) > 20 * MiB:
+                st = os.stat(full)
+                new = 0 <= time.time() - st.st_mtime < 60      # it may still be being written: browsers start with an empty file
+                if not st.st_size or st.st_size > 20 * MiB or self.watch_done.get(full) == st.st_mtime:
                     continue
                 with open(full, "rb") as fh:
                     data = fh.read()
+            except OSError:      # another program is still busy with it
+                continue
+            try:
                 if low.endswith(".magnet"):
-                    link = next((ln.strip() for ln in data.decode("utf-8", "replace").splitlines()
-                                 if ln.strip().startswith("magnet:")), None)
-                    if not link:
-                        raise QbError("no magnet link inside")
-                    self.e.src.add_torrent(urls=link)
+                    links = [ln.strip() for ln in data.decode("utf-8-sig", "replace").splitlines()
+                             if ln.strip().lower().startswith("magnet:")]
+                    if not links and new:
+                        continue
+                    if not links:
+                        raise QbRefused("no magnet link inside")
+                    self.e.src.add_torrent(urls="\n".join(links))
                 else:
-                    if not data.startswith(b"d"):
-                        raise QbError("not a .torrent file")
+                    whole = data.startswith(b"d") and data.rstrip().endswith(b"e")
+                    if not whole and new:
+                        continue
+                    if not whole:
+                        raise QbRefused("not a .torrent file")
                     self.e.src.add_torrent(data=data, filename=fn)
-                os.replace(full, full + ".added")
+                end = ".added"
                 self._act("watch folder: added %s" % fn)
-            except (QbError, OSError) as x:
-                try:
-                    os.replace(full, full + ".failed")
-                except OSError:
-                    pass
+            except QbRefused as x:
+                end = ".failed"
                 self.note("watch folder: couldn't add %s (%s)" % (fn, x), "err")
+            except QbError as x:      # qBittorrent is away or busy: the file isn't to blame, so keep trying
+                if self.watch_done.get(None) != str(x):
+                    self.watch_done[None] = str(x)
+                    self.note("watch folder: %s Seed the World keeps trying." % sentence(str(x)), "err")
+                return
+            self.watch_done.pop(None, None)
+            try:
+                os.replace(full, full + end)
+            except OSError:      # it can't be renamed: at least don't add it again every few seconds
+                self.watch_done[full] = st.st_mtime
 
     # ---------------------------------------------------------------- insight: history, profiles, weekly
     def _day(self):
@@ -4946,11 +5043,14 @@ class Plus:
             self.history["_day"] = self._day()
         if self.today_ips is None:      # the app was restarted today: those met earlier are in the profiles
             self.today_ips = {k for k, pf in self.profiles.items() if time.strftime("%Y-%m-%d", time.localtime(pf[1])) == self._day()}
+            self.today_cc = set(self.history.get("_cc") or ())
         for p in peers:
             self.today_ips.add(ip_hash(p["ip"]))
             if p["cc"]:
                 self.today_cc.add(p["cc"])
         d["peers"] = max(d["peers"], len(self.today_ips))
+        if len(self.today_cc) != len(self.history.get("_cc") or ()):
+            self.history["_cc"] = sorted(self.today_cc)
         d["cc"] = max(d["cc"], len(self.today_cc))
         d["peak"] = max(d["peak"], len(peers))
         for k in sorted(k for k in self.history if not k.startswith("_"))[:-400]:
@@ -5049,8 +5149,8 @@ class Plus:
             else:
                 pct = min(1.0, (v or 0) / goal)
             g = fmt_goal(goal, "bytes") if metric == "ul" else "{:,}".format(goal)
-            vs = fmt_bytes(v or 0) if metric == "ul" else ("%.1f ms" % v if metric == "ping" and v is not None else
-                                                         "{:,}".format(v if v is not None else 0))
+            vs = fmt_bytes(v or 0) if metric == "ul" else "{:,}".format(v or 0) if metric != "ping" else \
+                "%.1f ms" % v if v is not None else "—"
             out.append({"id": cid, "text": text.replace("{n}", g), "value": vs, "goal": g, "pct": pct,
                         "done": cid in (wk.get("done") or []), "pts": CHAL_POINTS})
         y, w, wd = datetime.now().isocalendar()
@@ -5066,7 +5166,7 @@ class Plus:
         best = max(days, key=lambda d: self.history[d].get("ul", 0), default=None)
         wk = self.week.get("c") or {}
         ul7, ul_p = tot(last7, "ul"), tot(prev7, "ul")
-        bans7 = sum(1 for b in self.banlist.values() if now() - b.get("t", 0) < 7 * DAY)
+        bans7 = tot(last7, "bans")      # not the ban list: that has imported ones, and the temporary ones are gone from it
         lines = ["Seed the World weekly report · %s" % time.strftime("%Y-%m-%d"),
                  "Uploaded %s and downloaded %s in the last 7 days%s." % (
                      fmt_bytes(ul7), fmt_bytes(tot(last7, "dl")),
@@ -5074,7 +5174,7 @@ class Plus:
                  "Peers from %d countries this week; up to %d connected at once." % (wk.get("cc", 0), wk.get("peak", 0)),
                  ("No threats banned this week." if not bans7 else "%d threat%s banned this week." % (
                      bans7, "" if bans7 == 1 else "s"))]
-        if best:
+        if best and self.history[best].get("ul"):
             lines.append("Best day ever: %s with %s uploaded." % (best, fmt_bytes(self.history[best].get("ul", 0))))
         return {"days": [dict(self.history[d], day=d) for d in days[-60:]], "text": "\n".join(lines),
                 "ul7": ul7, "dl7": tot(last7, "dl"), "best": best,
@@ -5155,14 +5255,18 @@ class Plus:
                 dist = collections.Counter(min(4, self.score(p)["s"] // 20) for p in peers)
                 top = sorted(peers, key=lambda p: -self.score(p)["s"])[:12]
                 tags = collections.Counter(t for p in peers for t in self.score(p)["tags"])
-                bans = sorted(({"ip": ip, **b} for ip, b in self.banlist.items()), key=lambda b: -b.get("t", 0))
+                bq = (q.get("q") or [""])[0]
+                bans = self.find_bans(bq)
                 return {"rules": rules, "fields": RULE_FIELDS, "dist": [dist.get(i, 0) for i in range(5)],
                         "tags": dict(tags), "n": len(peers),
                         "top": [dict(p, ts=self.score(p)["s"], why=self.score(p)["why"]) for p in top if self.score(p)["s"]],
-                        "bans": bans[:500], "nbans": len(bans), "bl": self.cfg["bl"],
+                        "bans": bans[:300], "nbans": len(self.banlist), "nmatch": len(bans), "q": bq, "bl": self.cfg["bl"],
                         "bl_ranges": len(self.bl[4][0]) + len(self.bl[6][0]),
                         "bl_now": sum(1 for p in peers if self.bl_match(p["ip"])), "crawl": self.cfg["crawl"],
                         "log": list(self.log)[:30]}
+        if part == "bans":      # all of them, for the export and the search box
+            with self.lock:
+                return {"bans": self.find_bans((q.get("q") or [""])[0])}
         if part == "privacy":
             with e.lock:
                 return {"leak": self.leak, "port": self.port_check(), "trackers": self.tracker_audit(),
@@ -5185,10 +5289,12 @@ class Plus:
                                                                        "ul": (e.prefs or {}).get("alt_up_limit")},
                     "free": ss.get("free_space_on_disk"), "watch_ok": os.path.isdir(self.cfg["watch"].get("path") or ""),
                     "rss": rss, "feeds": flat_feeds(feeds),
+                    "rss_off": any((e.prefs or {}).get(k) is False for k in ("rss_processing_enabled", "rss_auto_downloading_enabled")),
                     "log": [x for x in self.log if x["msg"].startswith(("auto:", "watch folder", "automation"))][:40],
                     "demo": self.demo}
         if part == "insight":
-            return {"report": self.report(), "week": self.week_view()}
+            with e.lock:
+                return {"report": self.report(), "week": self.week_view()}
         if part == "settings":
             a = self.cfg["alerts"]
             return {"alerts": {"ev": a["ev"], "tg_chat": a.get("tg_chat", ""),
@@ -5212,7 +5318,7 @@ class Plus:
         if a == "update":
             return e.upd.post(d)
         if a == "rules":
-            rules = []
+            rules, hits = [], {r.get("id"): r.get("hits") or 0 for r in self.cfg["rules"]}      # the page's count can be a few seconds old
             for r in (d.get("rules") or [])[:40]:
                 if not isinstance(r, dict):
                     continue
@@ -5222,7 +5328,8 @@ class Plus:
                     continue   # a rule without conditions would never be safe to run
                 rules.append({"id": str(r.get("id") or "r%d" % random.randint(1000, 9999))[:16],
                               "name": str(r.get("name") or "Rule")[:60], "on": bool(r.get("on")), "all": conds,
-                              "act": "ban", "dur": max(0, int(r.get("dur") or 0)), "hits": int(r.get("hits") or 0)})
+                              "act": "ban", "dur": max(0, int(r.get("dur") or 0))})
+                rules[-1]["hits"] = hits.get(rules[-1]["id"], 0)
             self.cfg["rules"] = rules
             self.save_cfg()
             return {"ok": True}
@@ -5240,7 +5347,9 @@ class Plus:
                 self.save_cfg()
             return {"ok": True}
         if a == "unban":
-            return {"n": self.unban([str(x) for x in (d.get("ips") or [])[:5000]])}
+            if isinstance(d.get("q"), str):      # everything the search box finds, also what doesn't fit on the page
+                return {"n": self.unban([b["ip"] for b in self.find_bans(d["q"])])}
+            return {"n": self.unban([str(x) for x in d.get("ips") or []])}
         if a == "ban_note":
             with self.lock:
                 b = self.banlist.get(str(d.get("ip")))
@@ -5251,7 +5360,7 @@ class Plus:
                         b["until"] = (now() + int(d["until"])) if int(d["until"] or 0) else 0
             return {"ok": bool(b)}
         if a == "import":
-            return {"n": self.import_bans(str(d.get("text") or "")[:200000], str(d.get("note") or "")[:100])}
+            return self.import_bans(str(d.get("text") or ""), str(d.get("note") or "")[:100])
         if a == "bl":
             subs = []
             for s in (d.get("subs") or [])[:10]:
@@ -5298,6 +5407,8 @@ class Plus:
             name = str(d.get("name") or "").strip()[:80]
             if not name:
                 return {"error": "name it first"}
+            if name in (e.src.rss_rules() or {}):      # qBittorrent would replace it without a word
+                return {"error": "There's already a rule called “%s”. Pick another name, or delete that one first." % name}
             r = d.get("rule") or {}
             rule = {"enabled": bool(r.get("enabled", True)), "mustContain": str(r.get("mustContain") or ""),
                     "mustNotContain": str(r.get("mustNotContain") or ""), "useRegex": bool(r.get("useRegex")),
@@ -5306,6 +5417,13 @@ class Plus:
                     "savePath": str(r.get("savePath") or ""), "assignedCategory": str(r.get("assignedCategory") or ""),
                     "addPaused": bool(r.get("addPaused"))}
             e.src.rss_set_rule(name, rule)
+            return {"ok": True}
+        if a == "rss_on":
+            on = {"rss_processing_enabled": True, "rss_auto_downloading_enabled": True}
+            e.src.set_prefs(on)
+            with e.lock:
+                e.prefs = {**(e.prefs or {}), **on}      # the page asks again straight away
+            e.timers["prefs"] = 0
             return {"ok": True}
         if a == "rss_del":
             e.src.rss_remove_rule(str(d.get("name") or ""))
@@ -7003,15 +7121,23 @@ RUN_NAME, OLD_RUN_NAME = "Seed the World", "SwarmScope"
 
 
 def autostart_get(name=RUN_NAME):
+    """The command Windows starts with, or None."""
     if sys.platform != "win32":
-        return False
+        return None
     import winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-            winreg.QueryValueEx(k, name)
-            return True
+            return str(winreg.QueryValueEx(k, name)[0]) or None
     except OSError:
-        return False
+        return None
+
+
+def autostart_fix():
+    """Start with Windows is on for a copy that has been moved, replaced or deleted since: point it at this one."""
+    cmd = autostart_get()
+    m = re.match(r'"([^"]+)"', cmd or "")
+    if autostart_get(OLD_RUN_NAME) or m and not os.path.exists(m.group(1)):
+        autostart_set(True)
 
 
 def autostart_set(on):
@@ -7039,7 +7165,7 @@ class Tray:
         M = pystray.MenuItem
         self.icon = pystray.Icon("SeedTheWorld", img, "Seed the World " + VERSION, menu=pystray.Menu(
             M("Open dashboard", self.open, default=True),
-            M("Start with Windows", self.toggle_autostart, checked=lambda _: autostart_get()),
+            M("Start with Windows", self.toggle_autostart, checked=lambda _: bool(autostart_get())),
             pystray.Menu.SEPARATOR,
             M("Quit Seed the World", self.quit)))
         self.last_note = 0
@@ -7187,8 +7313,11 @@ def main():
         home = home or {"lat": 52.37, "lon": 4.90, "name": "Amsterdam NL", "city": "Amsterdam"}
     else:
         backup_old_data()
-        if FROZEN and autostart_get(OLD_RUN_NAME):
-            autostart_set(True)      # "Start with Windows" was on: point it at this exe instead of the old one
+        if FROZEN:
+            try:
+                autostart_fix()
+            except OSError:
+                pass
         args.cfg_path = os.path.join(data_dir(), "config.json")
         args.cfg = load_json(args.cfg_path, {}, keep=True)
         if home:

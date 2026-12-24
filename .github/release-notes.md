@@ -2,10 +2,22 @@
 
 SwarmScope is now called **Seed the World**. Quit SwarmScope from its tray icon first, then start this one: your achievements, countries, bans, rules and settings carry over.
 
-## New in 3.1.0
-- **Auto-ban watchers:** a new switch in the Security tab, under Watchers. Peers that sit at 0% and never send or take data are banned for 7 days. It's off until you turn it on, and it's also a rule in the Guard tab, where you can change it.
-- Peers aren't called watchers anymore while you have 0% of that torrent yourself: there's nothing they could take from you yet. Devices on your own network aren't either.
-- The crawler list only learns hosting networks now. Before, banning a watcher on a home connection put its whole internet provider on the list.
+## New in 3.2.0
+**Every page is in order of importance now**, like the settings on a phone: what needs you first, then what you use most, then the details.
+- **Settings:** updates are at the top.
+- **Security:** boot guard sits with the kill switch, and threats aren't at the bottom of a narrow window anymore.
+- **Peers:** speeds and threat score are visible without scrolling sideways.
+- **Automate:** four groups instead of one long list. **Stats:** what's happening now comes before the history.
+
+**The biggest fixes**
+- **RSS rules now work:** qBittorrent has RSS switched off by default and nothing told you. There's a button to turn it on.
+- Honest peers aren't called fake seeds, watchers or reconnecting anymore because they just finished, or share several torrents with you.
+- **Ban** also works on a peer that has just disconnected.
+- A blocklist that can't be downloaded keeps its addresses and is tried again within minutes. Before, it stayed empty for a day.
+- Watch folder: files that are still being written, or that arrive while qBittorrent is closed, aren't marked as failed.
+- **Start with Windows** follows the exe when you move or replace it.
+
+All of them are in **Full patch notes**.
 
 Already on 3.0.0 or newer? Click **Update** in the app and it installs itself. On 2.3.x or older, download it below once. Everything else that changed since 2.3.1 is under **Full patch notes**.
 
@@ -30,6 +42,40 @@ No setup needed: if Seed the World can't reach qBittorrent, it offers to install
 - **Desktop:** its own app window, tray icon, start with Windows, kill switch notifications and phone alerts (ntfy, Discord, Telegram)
 
 ## Full patch notes: everything since SwarmScope 2.3.1
+
+### 3.2.0: Peer Guard and security
+- A peer has to keep downloading for 30 seconds after saying it has everything before it counts as a fake seed.
+- Reconnects and connections from one address are counted per torrent. "Never traded data" looks at every torrent you share.
+- Blocklists: retried after 1, 2, 4 … minutes, a failed one keeps its addresses, flipping a switch doesn't download them all again, and a web page that isn't a list is refused. Auto-ban never touches your own network.
+- The ban list searches, exports and unbans everything, not only the newest 500.
+- Importing addresses tells you how many were new, already banned or didn't fit, and is much faster.
+- Crawler networks learned from a ban you made by hand survive a restart, and rules keep their counters when you save.
+- Trackers with two addresses on one torrent count once, and the Threats number counts every peer once.
+
+### 3.2.0: automation
+- RSS: a new rule can't replace an old one with the same name, and you're asked before saving a rule that downloads everything.
+- Watch folder: every magnet link in a file is added, and a file that can't be renamed isn't added twice.
+- Disk guard also stops magnet links that are still loading, and forgets what it stopped when you switch it off.
+- A schedule from 00:00 to 00:00 means the whole day.
+- The hit-and-run warning comes once a day, not every 10 minutes.
+- Smart seeding doesn't list torrents that are stopped already.
+
+### 3.2.0: pages
+- Percentages in Stats are right when you hover a bar, and "no limit" no longer shows as -1.
+- The weekly report counts real bans only, and today's countries survive a restart.
+- The piece map of an open download keeps up.
+- Peers: names sort A to Z, `ip:port` can be searched, and an empty list says why.
+- Escape clears a search box. Number keys close an open window first.
+- Clicking a pop-up opens the right page.
+- A peer with a very long name or address can't push its BAN button out of the card anymore.
+- Old bans show at once when you pick them in the search.
+- Country names near the edge of the globe aren't cut off.
+- "Geo lookup failed" is said once instead of every 30 seconds.
+
+### 3.1.0
+- **Auto-ban watchers:** a new switch in the Security tab, under Watchers. Peers that sit at 0% and never send or take data are banned for 7 days. It's off until you turn it on, and it's also a rule in the Guard tab, where you can change it.
+- Peers aren't called watchers anymore while you have 0% of that torrent yourself: there's nothing they could take from you yet. Devices on your own network aren't either.
+- The crawler list only learns hosting networks now. Before, banning a watcher on a home connection put its whole internet provider on the list.
 
 ### 3.0.1
 - The Threats list in the Security tab had a bright white scrollbar, and text boxes had a white corner. Both are dark now.

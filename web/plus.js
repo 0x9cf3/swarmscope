@@ -22,6 +22,7 @@ const left = (t) => { const d = t - Date.now() / 1000; return d <= 0 ? "now" : d
 const ST = { pass: "✔ PASS", warn: "! WARN", fail: "✖ FAIL", info: "i INFO" };
 const tsBadge = (s) => `<span class="tsb ${s >= 60 ? "hi" : s >= 30 ? "md" : "lo"}">${s}</span>`;
 const DUR = [[0, "forever"], [3600, "1 hour"], [86400, "1 day"], [7 * 86400, "7 days"], [30 * 86400, "30 days"]];
+const addrs = (n) => `${fmtN(n || 0)} address${n === 1 ? "" : "es"}`;
 const durName = (s) => (DUR.find((d) => d[0] === s) || [0, s ? fmtDur(s) : "forever"])[1];
 
 // ------------------------------------------------------------------ view routing and polling
@@ -33,14 +34,14 @@ function plusView(v) {
 }
 
 // ------------------------------------------------------------------ GUARD
-async function loadGuard() { const d = await pget("guard"); await calm(); if (!d || d.error || view !== 9) return; PX.guard = d; if (editing($("v9")) || inUse($("v9"))) return; if (gEdit) readRule(); renderGuard(); }
+async function loadGuard() { const d = await pget("guard", "&q=" + encodeURIComponent(gBanQ)); await calm(); if (!d || d.error || view !== 9) return; PX.guard = d; if (editing($("v9")) || inUse($("v9"))) return; if (gEdit) readRule(); renderGuard(); }
 const COND_TXT = (c, F) => { const t = F[c.f] || c.f; return ["score", "idle", "pg", "client", "isp", "country", "port"].includes(c.f) ? `${t} ${esc(c.v)}` : t; };
 function renderGuard() {
   const d = PX.guard, el = $("v9"), F = d.fields;
-  const TAGS = [["fake", "FAKE CLIENTS", "Says it's one client, but its peer ID belongs to another. Monitoring tools and cheaters do this."],
+  const TAGS = [["watcher", "WATCHERS", "Sits at 0% on a hosting network and never trades data."], ["blocklist", "BLOCKLISTED", "Inside a range from one of your blocklists."],
+    ["fake", "FAKE CLIENTS", "Says it's one client, but its peer ID belongs to another. Monitoring tools and cheaters do this."],
     ["liar", "FAKE SEEDS", "Claims to have 100% (or its progress went backwards) while still downloading from you."],
-    ["watcher", "WATCHERS", "Sits at 0% on a hosting network and never trades data."], ["leech", "LEECH CLIENTS", "Offline-downloader clients that rarely upload."],
-    ["blocklist", "BLOCKLISTED", "Inside a range from one of your blocklists."], ["crawler", "CRAWLER LIST", "Its network is on your crawler list."]];
+    ["leech", "LEECH CLIENTS", "Offline-downloader clients that rarely upload."], ["crawler", "CRAWLER LIST", "Its network is on your crawler list."]];
   const rules = (gEdit ? d.rules.map((r) => r.id === gEdit.id ? Object.assign({}, r, gEdit) : r).concat(d.rules.some((r) => r.id === gEdit.id) ? [] : [gEdit]) : d.rules);
   const ruleRow = (r) => {
     if (gEdit && gEdit.id === r.id) return `<div class="rule edit"><div class="rrow"><input id="rName" value="${esc(gEdit.name)}" placeholder="Rule name">
@@ -56,29 +57,25 @@ function renderGuard() {
       ${r.sample && r.sample.length ? `<div class="l-d" style="font-size:11px;margin-top:3px">e.g. ${r.sample.map((p) => `${esc(p.ip)} (${esc(p.cl)}, ${esc(p.cc)}, score ${p.s})`).join(" · ")}</div>` : ""}</div>`;
   };
   const q = gBanQ.toLowerCase();
-  const bans = d.bans.filter((b) => !q || [b.ip, b.reason, b.cl, b.cc, b.isp, b.note, b.src].join(" ").toLowerCase().includes(q));
+  const bans = d.bans.filter((b) => !q.trim() || [b.ip, b.reason, b.cl, b.cc, b.isp, b.note, b.src].join(" ").toLowerCase().includes(q.trim())), nb = d.q === gBanQ ? d.nmatch : bans.length;
   put(el, `<h3 class="sect" style="margin-top:0">PEER GUARD // score, rule and ban</h3><p class="sd">Every connected peer gets a threat score from 0 to 100. Rules ban the ones you choose, automatically. Hover a number for what it counts.</p>
-  <div class="gstrip">${["0–19", "20–39", "40–59", "60–79", "80–100"].map((t, i) => `<div class="gs s${i}"${TT("Threat score " + t, i ? "Peers in this score band right now." : "Peers with nothing suspicious about them.")}><b>${d.dist[i]}</b><span>SCORE ${t}</span></div>`).join("")}</div>
+  <div class="gstrip">${["0–19", "20–39", "40–59", "60–79", "80–100"].map((t, i) => `<div class="gs s${i}${d.dist[i] ? "" : " zero"}"${TT("Threat score " + t, i ? "Peers in this score band right now." : "Peers with nothing suspicious about them.")}><b>${d.dist[i]}</b><span>SCORE ${t}</span></div>`).reverse().join("")}</div>
   <div class="gtags">${TAGS.map(([k, t, desc]) => `<div class="gt${d.tags[k] ? " hot" : ""}"${TT(t, desc)}><b>${d.tags[k] || 0}</b><span>${t}</span></div>`).join("")}</div>
   <div class="glay"><div>
   <div class="card"><h4>◆ RULES<span class="r"><button class="btn yel" data-rnew>+ NEW RULE</button></span></h4>
     <p class="sub">Checked every 5 seconds against every connected peer. A peer that matches all of a rule's conditions is banned in qBittorrent. Rules never touch peers on your local network.</p>
     ${rules.map(ruleRow).join("") || `<div class="l-d">No rules yet.</div>`}</div>
-  <div class="card"><h4>◆ HIGHEST THREAT SCORES RIGHT NOW<span class="r l-d">${d.n} peers checked</span></h4>
-    ${d.top.map((p) => `<div class="xthreat"><div>${tsBadge(p.ts)} <span class="l-ip" data-h="${esc(p.h)}" data-k="${esc(p.k)}">${esc(p.ip)}:${p.port}</span> <span class="l-w">${esc(p.cl)}</span> <span class="l-d">${esc(p.cc)} · ${esc(p.isp || "")}</span>
-      <div style="font-size:11px">${p.why.map((w) => `<div class="l-y">• ${esc(w)}</div>`).join("")}</div></div><div><button class="btn red" data-gban="${esc(p.h)}|${esc(p.k)}">BAN</button></div></div>`).join("") || `<div class="l-g">✔ Nobody connected scores above 0.</div>`}</div>
   <div class="card"><h4>◆ BAN LIST<span class="r"><span class="l-d">${d.nbans} banned</span></span></h4>
     <p class="sub">Everyone Seed the World banned, why, and until when. Temporary bans lift themselves. Notes are yours.</p>
     <div class="toolbar"><input id="gBanQ" placeholder="search ip, reason, client, note…" value="${esc(gBanQ)}"><button class="btn" data-gexport>⤓ EXPORT</button>
-      ${bans.length ? `<button class="btn red" data-gunall>UNBAN ${q ? "THESE " : "ALL "}${bans.length}</button>` : ""}</div>
+      ${bans.length ? `<button class="btn red" data-gunall>UNBAN ${q.trim() ? "THESE " : "ALL "}${fmtN(nb)}</button>` : ""}</div>
     <div class="twrap" style="max-height:420px"><table class="pt"><thead><tr><th>IP</th><th>WHEN</th><th>UNTIL</th><th>WHY</th><th>BY</th><th>CLIENT</th><th>NOTE</th><th></th></tr></thead><tbody>
-    ${bans.slice(0, 300).map((b) => `<tr><td class="l-ip">${esc(b.ip)}</td><td class="l-d">${ago(b.t)}</td><td>${b.until ? `<span class="l-y">${left(b.until)}</span>` : "<span class='l-d'>forever</span>"}</td>
+    ${bans.map((b) => `<tr><td class="l-ip">${esc(b.ip)}</td><td class="l-d">${ago(b.t)}</td><td>${b.until ? `<span class="l-y">${left(b.until)}</span>` : "<span class='l-d'>forever</span>"}</td>
       <td>${esc(b.reason || "")}${b.score ? ` ${tsBadge(b.score)}` : ""}</td><td class="l-d">${esc(b.src || "")}</td><td>${esc(b.cl || "")} <span class="l-d">${esc(b.cc || "")}</span></td>
-      <td><input class="bnote" data-ip="${esc(b.ip)}" value="${esc(b.note || "")}" placeholder="add a note"></td><td><button class="btn" data-gunban="${esc(b.ip)}">UNBAN</button></td></tr>`).join("") || `<tr><td colspan="8" class="l-d">Nobody banned yet.</td></tr>`}
+      <td><input class="bnote" data-ip="${esc(b.ip)}" value="${esc(b.note || "")}" placeholder="add a note"></td><td><button class="btn" data-gunban="${esc(b.ip)}">UNBAN</button></td></tr>`).join("") || `<tr><td colspan="8" class="l-d">${d.nbans ? "No ban matches that." : "Nobody banned yet."}</td></tr>`}${nb > bans.length ? `<tr><td colspan="8" class="l-d">… and ${fmtN(nb - bans.length)} older ones: search to find them. Export has them all.</td></tr>` : ""}
     </tbody></table></div>
     <details style="margin-top:10px"><summary class="l-c" style="cursor:pointer">Import addresses to ban</summary>
       <textarea id="gImport" data-keep rows="4" placeholder="One IP per line (or separated by commas)"></textarea><div class="toolbar" style="margin-top:6px"><input id="gImportNote" data-keep placeholder="note, e.g. 'from my old list'"><button class="btn red" data-gimport>BAN THESE</button></div></details></div>
-  </div><div>
   <div class="card"><h4>◆ BLOCKLISTS<span class="r l-d">${fmtN(d.bl_ranges)} ranges · ${d.bl_now} connected now</span></h4>
     <p class="sub">Lists of address ranges known for monitoring or abuse. Peers inside one get +50 on their threat score. Plain text, P2P, DAT or .gz lists work, refreshed daily.</p>
     ${d.bl.subs.map((s, i) => `<div class="blrow">${sw("bl:" + i, s.on, esc(s.name || s.url), `${s.n != null ? fmtN(s.n) + " ranges" : "not loaded yet"}${s.t ? " · updated " + ago(s.t) : ""}${s.err ? ` · <span class="l-p">${esc(s.err)}</span>` : ""}`)}<button class="btn" data-bldel="${i}">✕</button></div>`).join("") || `<div class="l-d" style="font-size:11.5px">No blocklists yet.</div>`}
@@ -89,6 +86,10 @@ function renderGuard() {
     <div class="asns">${d.crawl.asns.map((a) => `<span class="xrc">${esc(a)} <button data-asdel="${esc(a)}" title="Remove">✕</button></span>`).join("") || `<span class="l-d" style="font-size:11.5px">Empty.</span>`}</div>
     <div class="toolbar" style="margin-top:8px"><input id="asIn" data-keep placeholder="AS12345" style="width:140px"><button class="btn" data-asadd>ADD</button></div>
     ${sw("aslearn", d.crawl.learn, "Learn from banned watchers", "")}</div>
+  </div><div>
+  <div class="card"><h4>◆ HIGHEST THREAT SCORES RIGHT NOW<span class="r l-d">${d.n} peers checked</span></h4>
+    ${d.top.map((p) => `<div class="xthreat"><div>${tsBadge(p.ts)} <span class="l-ip" data-h="${esc(p.h)}" data-k="${esc(p.k)}">${esc(p.ip)}:${p.port}</span> <span class="l-w">${esc(p.cl)}</span> <span class="l-d">${esc(p.cc)} · ${esc(p.isp || "")}</span>
+      <div style="font-size:11px">${p.why.map((w) => `<div class="l-y">• ${esc(w)}</div>`).join("")}</div></div><div><button class="btn red" data-gban="${esc(p.h)}|${esc(p.k)}">BAN</button></div></div>`).join("") || `<div class="l-g">✔ Nobody connected scores above 0.</div>`}</div>
   <div class="card"><h4>◆ GUARD ACTIVITY</h4>${(d.log || []).map((x) => `<div style="font-size:11.5px;margin:2px 0"><span class="l-t">${fmtT(x.t)}</span> ${esc(x.msg)}</div>`).join("") || `<div class="l-d" style="font-size:11.5px">Nothing yet.</div>`}</div>
   </div></div>`);
 }
@@ -119,12 +120,12 @@ $("v9").addEventListener("click", async (e) => {
       gEdit = null; await saveRules(rules); pnote("RULE SAVED", "It runs every 5 seconds while it's switched on."); return loadGuard();
     }
   }
-  const gb = at("data-gban"); if (gb) { const [h, k] = gb.dataset.gban.split("|"); const r = await ppost({ action: "ban", peers: [[h, k]] }); pnote("PEER GUARD", r.banned ? "Banned." : r.error || "That peer already left."); return loadGuard(); }
-  const ub = at("data-gunban"); if (ub) { await ppost({ action: "unban", ips: [ub.dataset.gunban] }); return loadGuard(); }
-  if (at("data-gunall")) { const q = gBanQ.toLowerCase(); const ips = d.bans.filter((b) => !q || [b.ip, b.reason, b.cl, b.cc, b.isp, b.note, b.src].join(" ").toLowerCase().includes(q)).map((b) => b.ip);
-    if (!confirm(`Unban ${ips.length} address(es)? qBittorrent will accept connections from them again.`)) return; const r = await ppost({ action: "unban", ips }); pnote("BAN LIST", `Unbanned ${r.n || 0}.`); return loadGuard(); }
-  if (at("data-gexport")) { const txt = d.bans.map((b) => `${b.ip}\t${b.reason || ""}\t${b.note || ""}`).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain" })); a.download = "seed-the-world-bans.txt"; a.click(); return; }
-  if (at("data-gimport")) { const r = await ppost({ action: "import", text: $("gImport").value, note: $("gImportNote").value }); pnote("BAN LIST", r.error || `Banned ${r.n} address(es).`); if (!r.error) blank("gImport", "gImportNote"); return loadGuard(); }
+  const gb = at("data-gban"); if (gb) { const [h, k] = gb.dataset.gban.split("|"); const r = await ppost({ action: "ban", peers: [[h, k]] }); pnote("PEER GUARD", r.banned ? "Banned." : r.error || "Couldn't ban that peer: qBittorrent didn't take it."); return loadGuard(); }
+  const ub = at("data-gunban"); if (ub) { const r = await ppost({ action: "unban", ips: [ub.dataset.gunban] }); if (r.error) pnote("BAN LIST", r.error); return loadGuard(); }
+  if (at("data-gunall")) { const q = gBanQ, f = await pget("bans", "&q=" + encodeURIComponent(q)), ips = f && f.bans ? f.bans.map((b) => b.ip) : []; if (!ips.length) return pnote("BAN LIST", "Seed the World didn't answer.");
+    if (!confirm(`Unban ${addrs(ips.length)}? qBittorrent will accept connections from ${ips.length === 1 ? "it" : "them"} again.`)) return; const r = await ppost({ action: "unban", ips }); pnote("BAN LIST", r.error || `Unbanned ${addrs(r.n)}.`); return loadGuard(); }
+  if (at("data-gexport")) { const f = await pget("bans"); if (!f || !f.bans) return pnote("BAN LIST", "Seed the World didn't answer."); const txt = f.bans.map((b) => `${b.ip}\t${b.reason || ""}\t${b.note || ""}`).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain" })); a.download = "seed-the-world-bans.txt"; a.click(); return; }
+  if (at("data-gimport")) { const r = await ppost({ action: "import", text: $("gImport").value, note: $("gImportNote").value }); pnote("BAN LIST", r.error || (r.n ? `Banned ${addrs(r.n)}.` : r.had ? "They're all on the ban list already." : "No addresses found in there.") + (r.over ? ` ${fmtN(r.over)} more didn't fit: import those next, or put them in a blocklist.` : "")); if (!r.error && (r.n || r.had) && !r.over) blank("gImport", "gImportNote"); return loadGuard(); }
   const bd = at("data-bldel"); if (bd) { const subs = d.bl.subs.filter((x, i) => i !== +bd.dataset.bldel); await ppost({ action: "bl", subs, auto_ban: d.bl.auto_ban }); return loadGuard(); }
   if (at("data-bladd")) { const url = $("blUrl").value.trim(); if (!/^https?:\/\//i.test(url)) return pnote("BLOCKLIST", "Enter an http(s) address."); await ppost({ action: "bl", subs: d.bl.subs.concat([{ url, name: $("blName").value.trim(), on: true }]), auto_ban: d.bl.auto_ban }); blank("blUrl", "blName"); pnote("BLOCKLIST", "Downloading it in the background."); setTimeout(loadGuard, 2500); return loadGuard(); }
   const asd = at("data-asdel"); if (asd) { await ppost({ action: "crawl", asns: d.crawl.asns.filter((a) => a !== asd.dataset.asdel), learn: d.crawl.learn }); return loadGuard(); }
@@ -134,7 +135,10 @@ $("v9").addEventListener("change", (e) => {
   if (e.target.classList.contains("rF")) { readRule(); const i = +e.target.dataset.ci; gEdit.all[i] = { f: e.target.value, v: { score: 70, idle: 10, pg: 0 }[e.target.value] }; renderGuard(); }
   if (e.target.classList.contains("bnote")) ppost({ action: "ban_note", ip: e.target.dataset.ip, note: e.target.value });
 });
-$("v9").addEventListener("input", (e) => { if (e.target.id === "gBanQ") { gBanQ = e.target.value; renderGuard(); } });
+$("v9").addEventListener("input", (e) => { if (e.target.id === "gBanQ") { gBanQ = e.target.value; renderGuard(); clearTimeout(gBanT); gBanT = setTimeout(findBans, 250); } });
+let gBanT = 0;
+/** The page only has the newest bans: the app looks through all of them */
+async function findBans() { const q = gBanQ, d = await pget("guard", "&q=" + encodeURIComponent(q)); await calm(); if (d && !d.error && view === 9 && q === gBanQ && !gEdit) { PX.guard = d; renderGuard(); } }
 function readRule() {
   if (!gEdit || !$("rName")) return;
   gEdit.name = $("rName").value.trim() || "Rule"; gEdit.dur = +$("rDur").value;
@@ -153,8 +157,8 @@ function plusDrawer(d) {
       <div>traded with you</div><div>${fmtB(pf.bytes)} <span class="l-d">in closed connections</span></div></div>` : ""}
     ${p.asn ? `<div style="margin-top:6px"><button class="btn" data-asn="${esc(p.asn)}" onclick="drawerCrawl(this.dataset.asn)">+ add ${esc(p.asn.split(" ")[0])} to crawler list</button></div>` : ""}</div>`;
 }
-async function drawerBan() { if (!drawerKey) return; const r = await ppost({ action: "ban", peers: [[drawerKey.h, drawerKey.k]], dur: +($("dBanDur") || { value: 0 }).value }); pnote("PEER GUARD", r.banned ? "Banned." : r.error || "Couldn't ban: the peer may have left."); loadPeer(); }
-async function drawerUnban(ip) { await ppost({ action: "unban", ips: [ip] }); pnote("PEER GUARD", "Unbanned " + ip); loadPeer(); }
+async function drawerBan() { if (!drawerKey) return; const r = await ppost({ action: "ban", peers: [[drawerKey.h, drawerKey.k]], dur: +($("dBanDur") || { value: 0 }).value }); pnote("PEER GUARD", r.banned ? "Banned." : r.error || "Couldn't ban that peer: qBittorrent didn't take it."); loadPeer(); }
+async function drawerUnban(ip) { const r = await ppost({ action: "unban", ips: [ip] }); pnote("PEER GUARD", r.error || "Unbanned " + ip); loadPeer(); }
 async function drawerCrawl(asn) { const r = await ppost({ action: "crawl_add", asn }); pnote("CRAWLER LIST", r.error || "Added. Peers on this network now score +30."); }
 
 // ------------------------------------------------------------------ SECURITY: privacy checks
@@ -170,15 +174,11 @@ function renderPriv() {
   const L = d.leak, P = d.port, TR = d.trackers, PR = d;
   const isp = d.isp || [], mx = Math.max(1, ...isp.map((m) => m[1] + m[2] + m[3]));
   const tot = isp.reduce((a, m) => [a[0] + m[1], a[1] + m[2], a[2] + m[3]], [0, 0, 0]), all = tot[0] + tot[1] + tot[2];
-  window.privHTML = `<h3 class="sect" id="sPriv">PRIVACY // leaks, ports and trackers</h3><div class="sg2">
+  window.privHTML = `<h3 class="sect" id="sPriv">PRIVACY // leaks, trackers and ports</h3><div class="sg2">
   <div class="card"><h4>◆ LEAK TEST<span class="r"><button class="btn yel" data-leak${leakBusy ? " disabled" : ""}>${leakBusy ? "TESTING…" : L ? "RUN AGAIN" : "RUN LEAK TEST"}</button></span></h4>
     <p class="sub">Checks the address peers actually see against your VPN, whether qBittorrent is locked to the VPN adapter, IPv6 exposure and the kill switch.</p>
     ${L ? `${leakHead(L)}
-      ${L.steps.map((s) => `<div class="chk"><div><span class="st ${s.status}">${ST[s.status]}</span></div><div><div class="t">${esc(s.name)}</div><div class="d">${esc(s.detail)}</div></div></div>`).join("")}` : `<div class="l-d" style="font-size:11.5px">Not run yet this session.</div>`}
-    ${sw("bootg", d.boot_guard, "Boot guard: arm the kill switch every time Seed the World starts", "So torrents can't run unprotected after a reboot.")}</div>
-  <div class="card"><h4>◆ PORT CHECK<span class="r"><span class="st ${P.status}">${ST[P.status]}</span></span></h4>
-    <p class="sub">${esc(P.msg)}</p><div class="kv"><div>listening port</div><div>${P.port || "?"}</div><div>UPnP</div><div>${P.upnp ? "on" : "off"}</div><div>qBittorrent says</div><div>${esc(P.qb_status || "?")}</div><div>connected to you</div><div>${P.incoming} peers</div></div>
-    ${P.fixes.length ? `<div class="note">${P.fixes.map((f) => "→ " + esc(f)).join("<br>")}</div>` : ""}</div>
+      ${L.steps.map((s) => `<div class="chk"><div><span class="st ${s.status}">${ST[s.status]}</span></div><div><div class="t">${esc(s.name)}</div><div class="d">${esc(s.detail)}</div></div></div>`).join("")}` : `<div class="l-d" style="font-size:11.5px">Not run yet this session.</div>`}</div>
   <div class="card"><h4>◆ TRACKER PRIVACY<span class="r l-d">${TR.audited} / ${TR.torrents} torrents checked</span></h4>
     <p class="sub">${TR.vpn ? "Your VPN is on, so your ISP can't read tracker traffic. A private passkey over plain HTTP can still be read after it leaves the VPN." : "Unencrypted trackers let your ISP see what you download. A private passkey over plain HTTP can be stolen."}</p>
     ${TR.rows.map((r) => `<div class="chk"><div><span class="st ${r.risk}">${ST[r.risk]}</span></div><div><div class="t">${esc(r.host)} <span class="l-d">· ${r.torrents} torrent${r.torrents === 1 ? "" : "s"}${r.private ? " · private" : ""}${r.failing ? ` · <span class="l-p">${r.failing} failing</span>` : ""}</span></div><div class="d">${esc(r.why)}</div></div></div>`).join("") || `<div class="l-d" style="font-size:11.5px">Checking trackers, one torrent every few seconds…</div>`}</div>
@@ -186,25 +186,29 @@ function renderPriv() {
     <p class="sub">Bytes you traded with peers, by encryption. ${PR.vpn ? "Your ISP sees only the VPN tunnel. Past the VPN's exit, plaintext traffic is readable; encrypted traffic looks like noise." : "Your ISP can read what plaintext traffic is; encrypted traffic looks like noise."}</p>
     <div class="ispbar">${isp.map((m) => `<i style="height:${Math.round((m[1] + m[2] + m[3]) / mx * 100)}%" title="${fmtT(m[0])}: ${fmtB(m[1])} plaintext · ${fmtB(m[2] + m[3])} encrypted"><u style="height:${(m[2] + m[3]) / Math.max(1, m[1] + m[2] + m[3]) * 100}%"></u></i>`).join("")}</div>
     <div class="xlg"><span><i style="background:var(--pink)"></i>plaintext ${all ? Math.round(tot[0] / all * 100) : 0}% · ${fmtB(tot[0])}</span><span><i style="background:var(--g)"></i>encrypted ${all ? Math.round((tot[1] + tot[2]) / all * 100) : 0}% · ${fmtB(tot[1] + tot[2])}</span></div></div>
+  <div class="card"><h4>◆ PORT CHECK<span class="r"><span class="st ${P.status}">${ST[P.status]}</span></span></h4>
+    <p class="sub">${esc(P.msg)}</p><div class="kv"><div>listening port</div><div>${P.port || "?"}</div><div>UPnP</div><div>${P.upnp ? "on" : "off"}</div><div>qBittorrent says</div><div>${esc(P.qb_status || "?")}</div><div>connected to you</div><div>${P.incoming} peers</div></div>
+    ${P.fixes.length ? `<div class="note">${P.fixes.map((f) => "→ " + esc(f)).join("<br>")}</div>` : ""}</div>
   </div>`;
   const box = $("privBox"); if (box) put(box, window.privHTML);
 }
 $("v6").addEventListener("click", async (e) => {
   if (e.target.closest("[data-leak]")) { if (leakBusy) return; leakBusy = true; renderPriv(); const r = await ppost({ action: "leak" }); leakBusy = false;
     if (r.error) pnote("LEAK TEST", r.error); else if (PX.privacy) PX.privacy.leak = r; renderPriv(); return; }
-  if (e.target.closest('[data-sw="bootg"]')) { await ppost({ action: "boot_guard", on: !(PX.privacy && PX.privacy.boot_guard) }); loadPriv(); }
+  if (e.target.closest('[data-act="bootg"]') && secData) { const r = await ppost({ action: "boot_guard", on: !secData.boot_guard }); if (r.error) pnote("BOOT GUARD", r.error); loadSec(); }
 }, true);
 
 // ------------------------------------------------------------------ TORRENTS
-async function loadTor() { const d = await pget("torrents"); await calm(); if (!d || d.error || view !== 10) return; PX.torrents = d; if (!inUse($("v10"))) renderTor(); }
+async function loadTor() { const d = await pget("torrents"); await calm(); if (!d || d.error || view !== 10) return; PX.torrents = d; if (!inUse($("v10"))) renderTor(); d.torrents.filter((t) => tOpen.has(t.h) && (!tPieces[t.h] || t.pg < 1 || tPieces[t.h].have < tPieces[t.h].n)).slice(0, 4).forEach((t) => loadPieces(t.h)); }
+async function loadPieces(h) { const p = await pget("pieces", "&h=" + encodeURIComponent(h)); tPieces[h] = p && p.b ? p : tPieces[h] || { n: 0, have: 0, b: [] }; await calm(); if (view === 10 && !inUse($("v10"))) renderTor(); }
 const GCOL = { A: "var(--g)", B: "color-mix(in srgb, var(--g) 55%, var(--yellow))", C: "var(--yellow)", D: "var(--orange)", F: "var(--pink)", "?": "#6f8790" }, GINK = { A: "var(--ong)", B: "var(--ong)", C: "var(--ony)", D: "var(--ono)", F: "var(--onp)", "?": "#031018" };
 function renderTor() {
   const d = PX.torrents, el = $("v10"); if (!d) return; const T_ = d.torrents;
   const cnt = (g) => T_.filter((t) => t.grade === g).length, issues = T_.reduce((a, t) => a + t.issues.length, 0), lastN = T_.filter((t) => t.last).length;
   put(el, `<h3 class="sect" style="margin-top:0">TORRENTS // health, stall doctor and rarity</h3><p class="sd">Graded by how many full copies exist in the swarm. Click a torrent for its pieces and best seeders.</p>
-  <div class="gstrip">${["A", "B", "C", "D", "F"].map((g) => `<div class="gs"${TT("Grade " + g, { A: "50+ seeds.", B: "15–49 seeds.", C: "5–14 seeds.", D: "1–4 seeds, or you're the only copy.", F: "Nobody has the whole file." }[g])}><b style="color:${GCOL[g]}">${cnt(g)}</b><span>GRADE ${g}</span></div>`).join("")}${cnt("?") ? `<div class="gs"${TT("Can't grade", "qBittorrent can't use these torrents' files right now (missing or error), so their swarm health doesn't matter until that's fixed.")}><b style="color:var(--pink)">${cnt("?")}</b><span>BROKEN</span></div>` : ""}
-    <div class="gs"${TT("Problems", "Things the stall doctor found that slow or stop a download.")}><b style="color:${issues ? "var(--yellow)" : "var(--g)"}">${issues}</b><span>PROBLEMS</span></div>
-    <div class="gs"${TT("Last seeder", "Torrents where you're the only complete copy while others are downloading. If you stop, they can't finish.")}><b style="color:${lastN ? "var(--pink)" : "var(--g)"}">${lastN}</b><span>YOU'RE THE LAST SEED</span></div></div>
+  <div class="gstrip"><div class="gs"${TT("Problems", "Things the stall doctor found that slow or stop a download.")}><b style="color:${issues ? "var(--yellow)" : "var(--g)"}">${issues}</b><span>PROBLEMS</span></div>
+    <div class="gs"${TT("Last seeder", "Torrents where you're the only complete copy while others are downloading. If you stop, they can't finish.")}><b style="color:${lastN ? "var(--pink)" : "var(--g)"}">${lastN}</b><span>YOU'RE THE LAST SEED</span></div>${cnt("?") ? `<div class="gs"${TT("Can't grade", "qBittorrent can't use these torrents' files right now (missing or error), so their swarm health doesn't matter until that's fixed.")}><b style="color:var(--pink)">${cnt("?")}</b><span>BROKEN</span></div>` : ""}
+    ${["A", "B", "C", "D", "F"].map((g) => `<div class="gs"${TT("Grade " + g, { A: "50+ seeds.", B: "15–49 seeds.", C: "5–14 seeds.", D: "1–4 seeds, or you're the only copy.", F: "Nobody has the whole file." }[g])}><b style="color:${GCOL[g]}">${cnt(g)}</b><span>GRADE ${g}</span></div>`).join("")}</div>
   ${T_.map((t) => `<div class="tcard${tOpen.has(t.h) ? " open" : ""}" data-th="${esc(t.h)}">
     <div class="thead"><span class="xgrade" style="background:${GCOL[t.grade]};color:${GINK[t.grade]}"${TT("Grade " + t.grade, t.gwhy)}>${t.grade}</span>
       <div style="min-width:0;flex:1"><div class="tn">${esc(t.name)}${t.private ? ' <span class="xrc">PRIVATE</span>' : ""}${t.last ? ' <span class="xrc red">LAST SEED</span>' : t.rare ? ' <span class="xrc yel">RARE</span>' : ""}</div>
@@ -223,7 +227,7 @@ $("v10").addEventListener("click", async (e) => {
   const ip = e.target.closest(".l-ip[data-k]"); if (ip) return openPeer(ip.dataset.h, ip.dataset.k);
   const c = e.target.closest(".thead"); if (!c) return;
   const h = c.parentElement.dataset.th;
-  if (tOpen.has(h)) tOpen.delete(h); else { tOpen.add(h); pget("pieces", "&h=" + encodeURIComponent(h)).then((p) => { tPieces[h] = p && p.b ? p : { n: 0, have: 0, b: [] }; renderTor(); }); }
+  if (tOpen.has(h)) tOpen.delete(h); else { tOpen.add(h); loadPieces(h); }
   renderTor();
 });
 
@@ -237,15 +241,17 @@ function renderAuto() {
   const num = (sec, k, v, w = 70, step = "any") => `<input type="number" step="${step}" min="0" data-sec="${sec}" data-k="${k}" value="${esc(v)}" style="width:${w}px">`;
   const rssRules = Object.entries(d.rss || {});
   put(el, `<h3 class="sect" style="margin-top:0">AUTOMATE // set it and forget it</h3><p class="sd">Each card runs on its own once switched on. Changes apply after SAVE. Everything Seed the World does is listed in the log at the bottom.</p>
-  <div class="sg2">
-  <div class="card" data-card="seed"><h4>◆ SMART SEEDING${save("seed")}</h4>
-    ${sw("seed.on", c.seed.on, "Stop finished torrents once they've given back enough", "Except rare ones: those keep seeding. Private torrents follow the card on the right.")}
-    <div class="frow">stop at ratio ${num("seed", "ratio", c.seed.ratio)} · keep seeding if the swarm has ${num("seed", "rare", c.seed.rare, 60, 1)} seeds or fewer · and only after ${num("seed", "min_h", c.seed.min_h, 60)} h seeding</div>
-    <div class="l-d sl" style="margin-top:8px">WITH THESE SETTINGS, RIGHT NOW</div>${d.would_stop.map((x) => `<div style="font-size:11.5px">${x.keep ? `<span class="l-g">keep</span>` : `<span class="l-y">stop</span>`} ${esc(x.name)} <span class="l-d">· ratio ${(+x.ratio).toFixed(2)} · ${x.seeds} seed${x.seeds === 1 ? "" : "s"}${x.keep ? " (rare: keeps seeding)" : ""}</span></div>`).join("") || `<div class="l-d" style="font-size:11.5px">Nothing would be stopped.</div>`}</div>
+  <h3 class="sect" style="margin-top:12px">PROTECT</h3><div class="sg2">
+  <div class="card" data-card="disk"><h4>◆ DISK GUARD${save("disk")}</h4>
+    ${sw("disk.on", c.disk.on, "Stop downloads before the drive fills up", "Uses qBittorrent's free-space reading for its download folder.")}
+    <div class="frow">stop when less than ${num("disk", "min_gb", c.disk.min_gb, 70)} GiB free · free now: <b>${fmtB(d.free)}</b></div>
+    ${sw("disk.resume", c.disk.resume, "Restart them when there's room again", "")}</div>
   <div class="card" data-card="pt"><h4>◆ PRIVATE TRACKERS · HIT-AND-RUN GUARD${save("pt")}</h4>
     ${sw("pt.on", c.pt.on, "Protect my ratio on private trackers", "If a private torrent is stopped before its goal, Seed the World warns you and can start it again.")}
     <div class="frow">goal: seed ${num("pt", "min_h", c.pt.min_h, 60)} hours or reach ratio ${num("pt", "ratio", c.pt.ratio, 60)}</div>
     ${sw("pt.restart", c.pt.restart, "Restart it automatically", "Otherwise only a warning.")}</div>
+  </div>
+  <h3 class="sect">SPEED</h3><div class="sg2">
   <div class="card" data-card="sched"><h4>◆ SPEED SCHEDULER${save("sched")}</h4>
     ${sw("sched.on", c.sched.on, "Use qBittorrent's slow-mode limits during these hours", d.in_window ? "<span class='l-y'>In a slow window right now.</span>" : "")}
     ${c.sched.windows.map((w, i) => `<div class="frow win" data-wi="${i}">${DAYS.map((n, j) => `<label class="day"><input type="checkbox" data-day="${j}"${w.days.includes(j) ? " checked" : ""}>${n}</label>`).join("")}
@@ -256,20 +262,25 @@ function renderAuto() {
     ${sw("game.on", c.game.on, "Slow down while a game or call is running", "Checks the running programs every few seconds and switches on slow mode.")}
     <div class="l-d sl">PROGRAMS (one per line, as in Task Manager → Details)</div><textarea data-sec="game" data-k="procs" rows="4">${esc(c.game.procs.join("\n"))}</textarea>
     <div style="font-size:11.5px;margin-top:4px">${d.game_running.length ? `<span class="l-y">Running now: ${d.game_running.map(esc).join(", ")}</span>` : `<span class="l-d">None of them running now.</span>`}</div></div>
-  <div class="card" data-card="disk"><h4>◆ DISK GUARD${save("disk")}</h4>
-    ${sw("disk.on", c.disk.on, "Stop downloads before the drive fills up", "Uses qBittorrent's free-space reading for its download folder.")}
-    <div class="frow">stop when less than ${num("disk", "min_gb", c.disk.min_gb, 70)} GiB free · free now: <b>${fmtB(d.free)}</b></div>
-    ${sw("disk.resume", c.disk.resume, "Restart them when there's room again", "")}</div>
+  </div>
+  <h3 class="sect">WHEN A DOWNLOAD FINISHES</h3><div class="sg2">
+  <div class="card" data-card="seed"><h4>◆ SMART SEEDING${save("seed")}</h4>
+    ${sw("seed.on", c.seed.on, "Stop finished torrents once they've given back enough", "Except rare ones: those keep seeding. Private torrents follow the hit-and-run guard above.")}
+    <div class="frow">stop at ratio ${num("seed", "ratio", c.seed.ratio)} · keep seeding if the swarm has ${num("seed", "rare", c.seed.rare, 60, 1)} seeds or fewer · and only after ${num("seed", "min_h", c.seed.min_h, 60)} h seeding</div>
+    <div class="l-d sl" style="margin-top:8px">WITH THESE SETTINGS, RIGHT NOW</div>${d.would_stop.map((x) => `<div style="font-size:11.5px">${x.keep ? `<span class="l-g">keep</span>` : `<span class="l-y">stop</span>`} ${esc(x.name)} <span class="l-d">· ratio ${(+x.ratio).toFixed(2)} · ${x.seeds} seed${x.seeds === 1 ? "" : "s"}${x.keep ? " (rare: keeps seeding)" : ""}</span></div>`).join("") || `<div class="l-d" style="font-size:11.5px">Nothing would be stopped.</div>`}</div>
   <div class="card" data-card="move"><h4>◆ AUTO-MOVE FINISHED DOWNLOADS${save("move")}</h4>
     ${sw("move.on", c.move.on, "Move each finished torrent by the type of its biggest file", "qBittorrent moves the files and keeps seeding them from the new place.")}
     ${c.move.rules.map((r, i) => `<div class="frow mrule" data-mi="${i}">files ending in <input data-mext value="${esc(r.ext)}" style="width:130px" placeholder="mkv,mp4"> → <input data-mpath value="${esc(r.path)}" style="flex:1;min-width:0" placeholder="D:\\Movies"><button class="btn" data-mdel="${i}">✕</button></div>`).join("")}
     <button class="btn" data-madd>+ rule</button></div>
+  </div>
+  <h3 class="sect">ADD TORRENTS AUTOMATICALLY</h3><div class="sg2">
   <div class="card" data-card="watch"><h4>◆ WATCH FOLDER${save("watch")}</h4>
     ${sw("watch.on", c.watch.on, "Add every .torrent or .magnet file dropped into a folder", "Added files are renamed to .added (or .failed), never deleted.")}
     <div class="frow">folder <input data-sec="watch" data-k="path" value="${esc(c.watch.path)}" placeholder="C:\\Users\\you\\Downloads\\torrents" style="flex:1;min-width:0"> ${c.watch.path ? (d.watch_ok ? "<span class='l-g'>✔ found</span>" : "<span class='l-p'>✖ not found</span>") : ""}</div>
     <div class="l-d" style="font-size:11px">A .magnet file is a text file with the magnet link inside.</div></div>
   <div class="card" data-card="rss"><h4>◆ RSS AUTO-DOWNLOADER<span class="r"><button class="btn yel" data-rssnew>+ RULE</button></span></h4>
     <p class="sub">A friendlier front end for qBittorrent's own RSS downloader: new items that match a rule are downloaded automatically.</p>
+    ${d.rss_off ? `<div class="note l-y" style="margin-bottom:8px">RSS is switched off in qBittorrent, so feeds aren't read and rules do nothing. <button class="btn yel" data-rsson>TURN IT ON</button></div>` : ""}
     <div class="l-d sl">FEEDS</div>${Object.entries(d.feeds || {}).map(([n, u]) => `<div style="font-size:11.5px">• ${esc(n)} <span class="l-d">${esc(u)}</span></div>`).join("") || `<div class="l-d" style="font-size:11.5px">No feeds.</div>`}
     <div class="toolbar" style="margin-top:6px"><input id="feedUrl" data-keep placeholder="https://… feed address" style="flex:1;min-width:0"><button class="btn" data-feedadd>ADD FEED</button></div>
     <div class="l-d sl">RULES</div>${rssRules.map(([n, r]) => `<div class="rule"><div class="rrow"><b class="l-w">${esc(n)}</b> ${r.enabled === false ? "<span class='l-d'>(off)</span>" : ""}<span style="margin-left:auto"></span><button class="btn" data-rssdel="${esc(n)}">✕</button></div>
@@ -307,10 +318,13 @@ $("v11").addEventListener("click", async (e) => {
   if (at("data-altsave")) { const r = await ppost({ action: "alt_limits", dl: +$("altDl").value, ul: +$("altUl").value }); pnote("SLOW MODE", r.error || "Limits saved in qBittorrent."); if (!r.error) delete aDraft.alt; return loadAuto(); }
   if (at("data-feedadd")) { const r = await ppost({ action: "rss_feed", url: $("feedUrl").value.trim() }); pnote("RSS", r.error || "Feed added."); if (!r.error) blank("feedUrl"); return loadAuto(); }
   const rd = at("data-rssdel"); if (rd) { if (!confirm(`Delete the RSS rule "${rd.dataset.rssdel}"?`)) return; await ppost({ action: "rss_del", name: rd.dataset.rssdel }); return loadAuto(); }
-  if (at("data-rssnew")) { rssEdit = { name: "New rule" }; return renderAuto(); }
+  if (at("data-rssnew")) { let n = "New rule", i = 2; while (d.rss && d.rss[n]) n = "New rule " + i++; rssEdit = { name: n }; return renderAuto(); }
+  if (at("data-rsson")) { const r = await ppost({ action: "rss_on" }); pnote("RSS", r.error || "On: qBittorrent reads your feeds and downloads what matches a rule."); return loadAuto(); }
   if (at("data-rsscancel")) { rssEdit = null; return renderAuto(); }
   if (at("data-rsssave")) {
     const rule = { enabled: true, mustContain: $("rsC").value, mustNotContain: $("rsX").value, episodeFilter: $("rsE").value, savePath: $("rsP").value, affectedFeeds: [...document.querySelectorAll("#v11 .rsF")].filter((x) => x.checked).map((x) => x.value) };
+    if (!rule.affectedFeeds.length) return pnote("RSS", Object.keys(d.feeds || {}).length ? "Tick at least one feed for this rule." : "Add a feed first: a rule needs one to look in.");
+    if (!rule.mustContain.trim() && !rule.episodeFilter.trim() && !confirm("Nothing under \"must contain\": this rule downloads everything new in the feeds you ticked.\n\nSave it anyway?")) return;
     const r = await ppost({ action: "rss_rule", name: $("rsN").value, rule }); pnote("RSS", r.error || "Rule saved in qBittorrent."); if (!r.error) rssEdit = null; return loadAuto();
   }
 });
@@ -350,9 +364,9 @@ function seederCard() {
 async function loadIns() { const d = await pget("insight"); if (!d || d.error || view !== 8) return; PX.insight = d; window.insHTML = buildIns(); await calm(); const b = $("insBox"); if (b) redraw(b, window.insHTML); }
 function buildIns() {
   const R = PX.insight.report, days = R.days.slice(-30), mx = Math.max(1, ...days.map((x) => Math.max(x.ul || 0, x.dl || 0)));
-  return `<h3 class="sect" style="margin-top:0">HISTORY // every day, kept on this PC</h3>
+  return `<h3 class="sect">HISTORY // every day, kept on this PC</h3>
   <div class="kpis"><div class="kpi"><b>${fmtB(R.ul7)}</b><span>UPLOADED · 7 DAYS</span></div><div class="kpi"><b>${fmtB(R.dl7)}</b><span>DOWNLOADED · 7 DAYS</span></div>
-    <div class="kpi"><b>${R.best ? fmtB(R.best_ul) : "—"}</b><span>BEST DAY${R.best ? " · " + esc(R.best) : ""}</span></div><div class="kpi"><b>${fmtB(R.lifetime.ul)}</b><span>LIFETIME UPLOAD</span></div>
+    <div class="kpi"><b>${R.best ? fmtB(R.best_ul) : "—"}</b><span>BEST DAY${R.best ? ` · <span style="white-space:nowrap">${esc(R.best)}</span>` : ""}</span></div><div class="kpi"><b>${fmtB(R.lifetime.ul)}</b><span>LIFETIME UPLOAD</span></div>
     <div class="kpi"><b>${esc(R.lifetime.ratio || "—")}</b><span>LIFETIME RATIO</span></div></div>
   <div class="card" style="margin-top:10px"><h4>◆ LAST 30 DAYS<span class="r xlg" style="margin:0"><span><i style="background:var(--orange)"></i>uploaded</span><span><i style="background:var(--cyan)"></i>downloaded</span></span></h4>
     <div class="xhist">${days.map((x) => `<div title="${esc(x.day)}: ↑ ${fmtB(x.ul)} · ↓ ${fmtB(x.dl)} · ${x.peers || 0} peers · ${x.cc || 0} countries · ${x.bans || 0} bans"><i class="u" style="height:${(x.ul || 0) / mx * 100}%"></i><i class="d" style="height:${(x.dl || 0) / mx * 100}%"></i></div>`).join("")}</div>
@@ -373,26 +387,28 @@ function renderSettings() {
   const wzOpen = !!el.querySelector("details.wzdet[open]");
   // what's typed under Phone alerts but not saved yet must survive a redraw
   const typed = PX.alertsTyped && $("aN") ? { v: ["aN", "aD", "aT", "aC"].map((i) => [i, $(i).value]), ev: [...el.querySelectorAll(".aev")].map((c) => [c.dataset.ev, c.checked]) } : null;
-  const EV = [["ks", "Kill switch trips or the VPN drops"], ["leak", "Leak test fails"], ["threat", "A threat (score 60+) is banned"], ["ban", "You ban someone by hand"], ["done", "A download finishes or the disk is nearly full"], ["ach", "An achievement unlocks"]];
-  const html = `<h3 class="sect" style="margin-top:0">SETTINGS</h3>${lookHTML()}<div class="sg2" style="margin-top:12px">
-  <div class="card"><h4>◆ THEME</h4><div class="themes">${THEMES.map(([k, n, c]) => `<button class="xth${k === cur ? " on" : ""}" data-thm="${k}"><i style="background:${c}"></i>${n}</button>`).join("")}</div>
-    <p class="sub" style="margin-top:8px">Changes the accent colours. Red still means danger and green still means safe in every theme. Colours you pick above win over the theme.</p></div>
-  <div class="card"><h4>◆ SOUND</h4>${sw("sound", snd, "Play sounds", "A chime for achievements and challenges, a low tone for kill switch alerts and bans. The 🔔 bell under the speeds silences achievement sounds along with their pop-ups.")}
-    <div class="frow">volume <input type="range" id="sVol" min="0" max="1" step="0.05" value="${vol}" style="width:160px"> <button class="btn" data-stest>TEST</button></div></div>
-  <div class="card"><h4>◆ PHONE ALERTS<span class="r"><button class="btn" data-atest>SEND TEST</button> <button class="btn yel" data-asave>SAVE</button></span></h4>
+  const EV = [["ks", "Kill switch trips or the VPN drops"], ["leak", "Leak test fails"], ["threat", "A threat (score 60+) is banned"], ["done", "A download finishes or the disk is nearly full"], ["ach", "An achievement unlocks"], ["ban", "You ban someone by hand"]];
+  const html = `<h3 class="sect" style="margin-top:0">SETTINGS</h3>
+  <div class="card" id="updCard"></div>
+  <div class="sg2 setg">
+  <div class="card"><h4>◆ QBITTORRENT CONNECTION</h4>${d.demo ? `<p class="sub">This is the demo: it simulates qBittorrent. Start Seed the World without <span style="white-space:nowrap">--demo</span> to connect to yours.</p>` : `<div class="kv"><div>Web UI</div><div>${esc(d.qb.url || "?")}</div><div>user</div><div>${esc(d.qb.user || "none (localhost bypass)")}</div><div>remembered</div><div>${d.qb.saved ? "yes" : "no (from the command line)"}</div></div>`}
+    ${sw("bootg2", d.boot_guard, "Boot guard: arm the kill switch at startup", "So torrents can't run unprotected after a reboot.")}
+    ${d.demo ? "" : `<details class="wzdet" style="margin-top:8px"${wzOpen ? " open" : ""}><summary class="l-c" style="cursor:pointer">Set up qBittorrent again, or connect to a different one</summary><div class="wiz" style="margin-top:10px"></div></details>`}</div>
+  <div class="card setalr"><h4>◆ PHONE ALERTS<span class="r"><button class="btn" data-atest>SEND TEST</button> <button class="btn yel" data-asave>SAVE</button></span></h4>
     <p class="sub">Get a notification on your phone. Fill in any of these. ${d.dpapi ? "They're stored encrypted with your Windows account." : "On this system they're kept in memory only."} Leave a box empty to keep what's saved; type a space to clear it.</p>
     <div class="frow">ntfy topic URL <input id="aN" placeholder="${A.set.ntfy ? "saved ✔" : "https://ntfy.sh/your-secret-topic"}" style="flex:1;min-width:0"></div>
     <div class="frow">Discord webhook <input id="aD" placeholder="${A.set.discord ? "saved ✔" : "https://discord.com/api/webhooks/…"}" style="flex:1;min-width:0"></div>
     <div class="frow">Telegram bot token <input id="aT" placeholder="${A.set.tg_token ? "saved ✔" : "123456:ABC…"}" style="flex:1;min-width:0"> chat id <input id="aC" value="${esc(A.tg_chat)}" style="width:110px"></div>
     <div class="l-d sl" style="margin-top:6px">SEND AN ALERT WHEN</div>${EV.map(([k, t]) => `<label class="day" style="display:block"><input type="checkbox" class="aev" data-ev="${k}"${A.ev[k] ? " checked" : ""}> ${t}</label>`).join("")}
     ${d.alert_log.length ? `<div class="l-d sl" style="margin-top:6px">RECENT</div>${d.alert_log.map((x) => `<div style="font-size:11px">${x.ok ? "<span class='l-g'>✔</span>" : "<span class='l-p'>✖</span>"} ${fmtT(x.t)} ${esc(x.to)} ${x.ok ? "" : "· " + esc(x.err)}</div>`).join("")}` : ""}</div>
-  <div class="card"><h4>◆ QBITTORRENT CONNECTION</h4>${d.demo ? `<p class="sub">This is the demo: it simulates qBittorrent. Start Seed the World without --demo to connect to yours.</p>` : `<div class="kv"><div>Web UI</div><div>${esc(d.qb.url || "?")}</div><div>user</div><div>${esc(d.qb.user || "none (localhost bypass)")}</div><div>remembered</div><div>${d.qb.saved ? "yes" : "no (from the command line)"}</div></div>
-    <details class="wzdet" style="margin-top:8px"${wzOpen ? " open" : ""}><summary class="l-c" style="cursor:pointer">Set up qBittorrent again, or connect to a different one</summary><div class="wiz" style="margin-top:10px"></div></details>`}
-    ${sw("bootg2", d.boot_guard, "Boot guard: arm the kill switch at startup", "")}</div>
-  <div class="card" id="updCard"></div>
-  <div class="card"><h4>◆ COMING NEXT</h4><p class="sub">On the roadmap:</p>
+  <div class="card"><h4>◆ SOUND</h4>${sw("sound", snd, "Play sounds", "A chime for achievements and challenges, a low tone for kill switch alerts and bans. The 🔔 bell under the speeds silences achievement sounds along with their pop-ups.")}
+    <div class="frow">volume <input type="range" id="sVol" min="0" max="1" step="0.05" value="${vol}" style="width:160px"> <button class="btn" data-stest>TEST</button></div></div>
+  <div class="card"><h4>◆ THEME</h4><div class="themes">${THEMES.map(([k, n, c]) => `<button class="xth${k === cur ? " on" : ""}" data-thm="${k}"><i style="background:${c}"></i>${n}</button>`).join("")}</div>
+    <p class="sub" style="margin-top:8px">Changes the accent colours. Red still means danger and green still means safe in every theme. Colours you pick under Customize win over the theme.</p></div>
+  </div>${lookHTML()}
+  <div class="card" style="margin-top:12px"><h4>◆ COMING NEXT</h4><p class="sub">On the roadmap:</p>
     <div style="font-size:11.5px;line-height:1.7">• Transmission and Deluge, and several machines in one dashboard</div></div>
-  </div>`, wiz = el.querySelector(".wiz"), again = el._html !== html;
+`, wiz = el.querySelector(".wiz"), again = el._html !== html;
   if (again) { put(el, html); if (wiz && el.querySelector(".wiz")) el.querySelector(".wiz").replaceWith(wiz); }
   if (window.updCard) redraw($("updCard"), updCard());
   if (!again) return;
@@ -477,7 +493,7 @@ function wzDraw(force) {
   });
 }
 function wzHTML(w) {
-  if (w.demo) return `<p class="sub">This is the demo: it simulates qBittorrent. Start Seed the World without --demo to connect to yours.</p>`;
+  if (w.demo) return `<p class="sub">This is the demo: it simulates qBittorrent. Start Seed the World without <span style="white-space:nowrap">--demo</span> to connect to yours.</p>`;
   if (!w.win) return `<p class="sub">Automatic setup is Windows-only. Connect by hand:</p>${setupForm(w.url)}`;
   const j = w.job, wu = w.webui || {};
   let h = `<div class="wzfound">${w.exe

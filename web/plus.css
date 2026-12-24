@@ -5,11 +5,13 @@
 .gstrip, .gtags { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; margin: 8px 0; }
 .gs, .gt { border: 1px solid var(--line2); border-radius: 8px; padding: 8px 12px; background: var(--card); }
 .gs b, .gt b { display: block; font-size: 22px; color: var(--white); } .gs span, .gt span { color: var(--dim); font-size: 10px; letter-spacing: 1px; }
-.gs.s0 b { color: var(--g); } .gs.s2 b { color: var(--yellow); } .gs.s3 b, .gs.s4 b { color: var(--pink); }
+.gs.s0 b { color: var(--g); } .gs.s2 b { color: var(--yellow); } .gs.s3 b, .gs.s4 b { color: var(--pink); } .gs.zero b { color: var(--dim); }
 .gt.hot { border-color: rgb(from var(--pink) r g b / .6); } .gt.hot b { color: var(--pink); }
 .glay { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 14px; align-items: start; margin-top: 12px; }
 .glay .card, .sg2 .card { margin-bottom: 12px; }
 @media (max-width: 1100px) { .glay { grid-template-columns: minmax(0, 1fr); } }
+/* settings: the long card stands beside the short ones */
+.setg { margin-top: 12px; grid-template-rows: auto auto 1fr; } .setg .card { margin-bottom: 0; } .setg .setalr { grid-row: span 3; } .setg + .card { margin-top: 12px; } #updCard:empty { display: none; }
 .rule { border: 1px solid var(--line2); border-radius: 7px; padding: 8px 10px; margin: 6px 0; background: var(--shade); }
 .rule.on { border-color: rgb(from var(--g) r g b / .45); } .rule.edit { border-color: var(--yellow); }
 .rule .toggle { padding: 0; align-items: center; } .rule .toggle .sw { margin-top: 0; }

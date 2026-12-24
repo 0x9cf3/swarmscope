@@ -187,6 +187,7 @@ nav.t4 .navr { background: var(--chrome); flex-shrink: 0; } .navr { position: st
 /* drawer */
 #drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(480px, 92%); background: var(--pop); border-left: 1px solid var(--line2);
   transform: translateX(105%); transition: transform .25s ease; z-index: 35; overflow-y: auto; padding: 14px 16px 30px; box-shadow: -20px 0 50px rgba(0,0,0,.6); }
+#drawer:not(.open) { pointer-events: none; }      /* sliding out: clicks go to the page behind it */
 #drawer.open { transform: none; }
 #drawer .x { position: sticky; top: 0; float: right; color: var(--dim); font-size: 18px; padding: 0 4px; } #drawer .x:hover { color: var(--white); }
 .dh .ip { font-size: 19px; font-weight: 800; color: var(--blue); word-break: break-all; } .dh .host { color: var(--cyan); margin: 2px 0 6px; word-break: break-all; }
@@ -204,7 +205,7 @@ canvas.spark { width: 100%; height: 70px; display: block; background: #000c12; b
 
 /* shared panels */
 h3.sect { color: var(--g); letter-spacing: 2px; font-size: 12px; margin: 26px 0 4px; border-bottom: 1px solid var(--line); padding-bottom: 5px; }
-h3.sect:first-child { margin-top: 0; }
+h3.sect:first-child { margin-top: 0; } #insBox > h3.sect, #privBox > h3.sect { margin-top: 26px; }
 p.sd { color: var(--dim); font-size: 11.5px; margin: 0 0 10px; }
 .card, .np { border: 1px solid var(--line2); border-radius: 8px; padding: 12px 14px; background: var(--card); min-width: 0; }
 .card h4, .np h4 { margin: 0 0 4px; color: var(--g); font-size: 10.5px; letter-spacing: 2px; display: flex; align-items: center; gap: 8px; }
@@ -229,7 +230,7 @@ select { background: var(--field); color: var(--white); border: 1px solid var(--
 .twrap { overflow-x: auto; }
 table.pt { border-collapse: collapse; font-size: 11.5px; width: 100%; }
 table.pt.fixed { table-layout: fixed; width: auto; }
-table.pt th { text-align: left; color: var(--g); font-size: 10px; letter-spacing: 1px; padding: 6px 8px; border-bottom: 1px solid var(--line2); cursor: pointer; white-space: nowrap; position: sticky; top: -16px; background: var(--page); overflow: hidden; text-overflow: ellipsis; z-index: 2; }
+table.pt th.r { text-align: right; } table.pt th { text-align: left; color: var(--g); font-size: 10px; letter-spacing: 1px; padding: 6px 8px; border-bottom: 1px solid var(--line2); cursor: pointer; white-space: nowrap; position: sticky; top: -16px; background: var(--page); overflow: hidden; text-overflow: ellipsis; z-index: 2; }
 table.pt th.s::after { content: " ▾"; } table.pt th.s.asc::after { content: " ▴"; }
 table.pt th .rg { position: absolute; right: 0; top: 0; bottom: 0; width: 8px; cursor: col-resize; }
 table.pt th .rg::after { content: ""; position: absolute; right: 3px; top: 5px; bottom: 5px; width: 1px; background: var(--line2); }
@@ -261,6 +262,7 @@ td.r, th.r { text-align: right; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
 .klog { max-height: 160px; overflow: auto; font-size: 11px; border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; line-height: 1.6; }
 .note { color: var(--dim); font-size: 11px; line-height: 1.55; border-left: 2px solid var(--line2); padding-left: 10px; margin-top: 10px; }
+.card, .np { overflow-wrap: break-word; }      /* a peer picks its own client name: it can be one very long word */
 .threat { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
 
 /* world view: mode switch + side panel */
@@ -294,7 +296,7 @@ td.r, th.r { text-align: right; }
 .stile:hover { border-color: var(--g); }
 .stile .b { font-size: 30px; font-weight: 900; color: var(--white); line-height: 1; }
 .stile .lb { font-size: 10.5px; letter-spacing: 2px; color: var(--dim); margin-top: 7px; font-weight: 800; }
-.stile .sb { font-size: 11px; color: var(--soft); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stile .sb { font-size: 11px; line-height: 1.35; color: var(--soft); margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .stile.ok { box-shadow: inset 3px 0 var(--g); } .stile.ok .b { color: var(--g); }
 .stile.bad { box-shadow: inset 3px 0 var(--pink); } .stile.bad .b { color: var(--pink); }
 .stile.warn { box-shadow: inset 3px 0 var(--yellow); } .stile.warn .b { color: var(--yellow); }
@@ -305,9 +307,10 @@ td.r, th.r { text-align: right; }
   border-left: 1px solid rgb(from var(--pink) r g b / .25); background: linear-gradient(180deg, rgb(from var(--pink) r g b / .06), transparent); }
 .secthr .card { margin-bottom: 12px; } .secthr.flash { animation: thrflash 1.2s ease-out; }
 @keyframes thrflash { 0% { box-shadow: inset 0 0 0 2px var(--pink); } 100% { box-shadow: inset 0 0 0 2px transparent; } }
-.secmain .sstrip { grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); }
+.secmain .sstrip { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
 .secmain .sg2 { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
-@media (max-width: 1100px) { .seclay { grid-template-columns: minmax(0, 1fr); } .secthr { position: static; max-height: none; margin-top: 0; border-left: 0; } }
+@media (max-width: 1100px) { .seclay { grid-template-columns: minmax(0, 1fr); } .secthr { position: static; max-height: none; margin-top: 0; border-left: 0; }
+  .secmain { display: contents; } .secthr { order: 1; } .secrest { order: 2; } }   /* one column: the threats come before the background */
 .sg2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(390px, 1fr)); gap: 12px; align-items: start; }
 .sg3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; align-items: start; }
 .sl { font-size: 10.5px; letter-spacing: 1px; margin: 12px 0 4px; }
@@ -420,8 +423,8 @@ td.r, th.r { text-align: right; }
   <button class="tab" data-v="w"><b>1</b>WORLD</button><button class="tab" data-v="5"><b>2</b>PEERS</button>
   <button class="tab" data-v="6"><b>3</b>SECURITY</button><button class="tab" data-v="9"><b>4</b>GUARD</button>
   <button class="tab" data-v="10"><b>5</b>TORRENTS</button><button class="tab" data-v="11"><b>6</b>AUTOMATE</button>
-  <button class="tab" data-v="7"><b>7</b>ACHIEVEMENTS</button><button class="tab" data-v="8"><b>8</b>STATS</button>
-  <button class="tab" data-v="12"><b>9</b>SETTINGS</button><button class="tab" data-v="13"><b>V</b>PASSPORT</button>
+  <button class="tab" data-v="7"><b>7</b>ACHIEVEMENTS</button><button class="tab" data-v="13"><b>V</b>PASSPORT</button>
+  <button class="tab" data-v="8"><b>8</b>STATS</button><button class="tab" data-v="12"><b>9</b>SETTINGS</button>
   <div class="navr"><span id="keyHint">/ search · 1–9 and V tabs · G M R S world · T terminal · Esc close</span><button id="updBtn" hidden></button><button id="bellBtn"></button>
     <div class="ntogs"><button id="lwTog" title="Show or hide the terminal (T)">▤<b>TERMINAL</b><kbd>T</kbd></button><button id="railBtn" title="Show or hide the World tab's side panel (P)">▥<b>PANEL</b><kbd>P</kbd></button></div></div>
 </nav>
@@ -430,9 +433,9 @@ td.r, th.r { text-align: right; }
 <div id="work">
   <section id="term">
     <div class="th"><span class="t">▌TERMINAL</span>
-      <button class="chip on" data-f="all">ALL</button><button class="chip" data-f="conn" title="connects and disconnects">CONN</button>
+      <button class="chip on" data-f="all">ALL</button><button class="chip" data-f="sec" title="kill switch, bans, errors">SEC</button>
+      <button class="chip" data-f="conn" title="connects and disconnects">CONN</button><button class="chip" data-f="ach" title="achievements and regions">★</button>
       <button class="chip" data-f="ping">PING</button><button class="chip" data-f="dns" title="reverse DNS names">DNS</button>
-      <button class="chip" data-f="sec" title="kill switch, bans, errors">SEC</button><button class="chip" data-f="ach" title="achievements and regions">★</button>
       <button class="chip" id="pauseBtn" title="Pause scrolling">❚❚</button>
     </div>
     <div id="log"></div>
@@ -472,7 +475,8 @@ const fmtR = (b) => fmtB(b) + "/s";
 function fmtDur(s) { if (s == null) return "—"; s = Math.max(0, Math.round(s)); if (s < 60) return s + "s"; if (s < 3600) return Math.floor(s / 60) + "m " + pad(s % 60) + "s"; if (s < 86400) return Math.floor(s / 3600) + "h " + pad(Math.floor(s % 3600 / 60)) + "m"; return Math.floor(s / 86400) + "d " + Math.floor(s % 86400 / 3600) + "h"; }
 const fmtN = (n) => n == null ? "—" : Number(n).toLocaleString("en-US");
 const fmtT = (t) => { const d = new Date(t * 1000); return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()); };
-const fmtDT = (t) => { if (!t) return "—"; const d = new Date(t * 1000); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + fmtT(t); };
+const fmtDT = (t) => { if (!t || t < 0) return "—";      // qBittorrent says -1 when it doesn't know
+  const d = new Date(t * 1000); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + fmtT(t); };
 const km = (d) => d == null ? "—" : fmtN(Math.round(d)) + " km";
 const pct = (x, n = 1) => x == null ? "—" : (x * 100).toFixed(n) + "%";
 const compass = (b) => b == null ? "" : ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"][Math.round(b / 22.5) % 16];
@@ -897,7 +901,7 @@ function nextToast() {
   if (e.k === "region") d.innerHTML = `<div class="a">NEW PASSPORT STAMP #${e.n}</div><div class="n">${esc(e.name)}</div><div class="d">via ${esc(e.conn && e.conn.ip)} ${e.conn && e.conn.city ? "· " + esc(e.conn.city) : ""} · ${fmtT(e.t)}</div>`;
   else if (e.k === "ach") d.innerHTML = `<div class="a">ACHIEVEMENT UNLOCKED · ${esc(String(e.tier_name || "").toUpperCase())}</div><div class="n" style="display:flex;gap:8px;align-items:center">${emblem(e.level != null ? e.level : 0, 22)}${esc(e.name)}</div><div class="d">${esc(e.desc)}</div>`;
   else if (e.k === "ks") { d.className = "toast " + (e.level === "alert" ? "red" : "green"); d.innerHTML = `<div class="a">KILL SWITCH</div><div class="d" style="color:var(--white)">${esc(e.msg)}</div>`; }
-  else if (e.k === "ban") { d.className = "toast red"; d.innerHTML = `<div class="a">PEER BANNED</div><div class="n">${esc(e.ip)}</div><div class="d">${esc(e.cl || "")} · ${esc(e.reason || "")}</div>`; }
+  else if (e.k === "ban") { d.className = "toast red"; d.innerHTML = `<div class="a">PEER BANNED</div><div class="n">${esc(e.ip)}</div><div class="d">${esc([e.cl, e.reason].filter(Boolean).join(" · "))}</div>`; }
   else if (e.k === "err") { d.className = "toast red"; d.innerHTML = `<div class="a">ERROR</div><div class="d">${esc(e.msg)}</div>`; }
   else if (e.k === "chal") d.innerHTML = `<div class="a">WEEKLY CHALLENGE COMPLETE · +${e.pts} PTS</div><div class="n">${esc(e.name)}</div>`;
   else if (e.k === "pod") d.innerHTML = `<div class="a">PLACE OF THE DAY</div><div class="n" style="display:flex;gap:8px;align-items:center">${svIcon(22)}${esc(e.city)}</div><div class="d">${esc(e.country)} · you've met someone there. Click to see it.</div>`;
@@ -920,8 +924,8 @@ function nextToast() {
     if (e.k === "ach") openAch(e.id); else if (e.k === "pod") podOpen();
     else if (e.k === "chal") setView(7);
     else if (e.k === "region") flyToCC(e.cc || (e.conn && e.conn.cc));
-    else if (e.k === "ks") setView(6); else if (e.k === "ban") setView(6); };
-  d.title = e.k === "ach" ? "Click for this achievement's details" : e.k === "region" ? "Click to fly there on the globe" : "Click to open";
+    else if (e.k === "ks") setView(6); else if (e.k === "ban") jump(9, "BAN LIST"); else if (e.k === "torrent") setView(10); };
+  d.title = e.k === "ach" ? "Click for this achievement's details" : e.k === "region" ? "Click to fly there on the globe" : e.k === "note" || e.k === "err" ? "Click to close" : "Click to open";
   d.insertAdjacentHTML("beforeend", '<div class="tbar"></div>');
   $("toasts").replaceChildren(d);
   hideT = setTimeout(hide, TOAST_SHOW);
@@ -974,11 +978,11 @@ function renderRail() {
      <div class="rgrade"><b style="color:${GRADE_COL[a.grade] || "var(--dim)"}">${a.grade || "–"}</b><div>
        <div>${s.known ? (s.protected ? "<span class='l-g'>⛨ shielded by VPN</span>" : s.shield.state === "leak" ? "<span class='l-p'>⚠ torrents go around the VPN</span>" : "<span class='l-p'>⚠ not behind a VPN</span>") : "<span class='l-d'>shield unknown</span>"}</div>
        <div class="l-d">${a.score != null ? a.score + "/100 · " : ""}kill switch ${ks.tripped ? "<span class='l-p'>TRIPPED</span>" : ks.armed ? "<span class='l-g'>ON</span>" : "<span class='l-y'>OFF</span>"}</div></div></div></div>
-   ${window.podCard ? podCard() : ""}
+   ${bad ? `<div class="rc bad"${FXA([["flag", "flagged"]], 0)}><div class="rh" style="color:var(--pink)">THREATS<span>click to focus</span></div><div class="l-p" style="font-size:11.5px">⚠ ${bad} leech client${bad > 1 ? "s" : ""} connected</div></div>` : ""}
    <div class="rc"><div class="rh">TRAFFIC<span>last 3 min</span></div><div class="rtr"><span class="dn">↓ ${fmtR(tr.dl)}</span><span class="up">↑ ${fmtR(tr.ul)}</span></div><canvas id="railSpark" class="spark" style="height:40px;margin-top:4px"></canvas></div>
    <div class="rc"${n - enc ? FXA([["flag", "plain"]], 0) : ""}${TT("Encryption", "Click: show only the plaintext peers in every view")}><div class="rh">ENCRYPTION<span>${n} peers</span></div>
      <div class="renc"><b>${Math.round(ep * 100)}%</b><span class="l-d">encrypted · <span class="l-p">${n - enc} plaintext</span></span></div><div class="ebar"><i style="width:${ep * 100}%"></i></div></div>
-   ${bad ? `<div class="rc bad"${FXA([["flag", "flagged"]], 0)}><div class="rh" style="color:var(--pink)">THREATS<span>click to focus</span></div><div class="l-p" style="font-size:11.5px">⚠ ${bad} leech client${bad > 1 ? "s" : ""} connected</div></div>` : ""}
+   ${window.podCard ? podCard() : ""}
    <div class="rc"><div class="rh">TOP COUNTRIES<span>click to focus</span></div>${top.map(([cc, v]) => row(world && world.byCC[cc] ? world.byCC[cc].n : cc, v, top[0][1], FXA([["cc", cc]], 0))).join("") || "<div class='l-d' style='font-size:11px'>no peers yet</div>"}</div>
    <div class="rc"><div class="rh">TOP CLIENTS<span>click to focus</span></div>${topCl.map(([c, v]) => row(c, v, topCl[0][1], FXA([["cl", c]], 0))).join("") || "<div class='l-d' style='font-size:11px'>no peers yet</div>"}</div>
    <div class="rc" data-goview="7"><div class="rh">RANK<span>open ›</span></div>
@@ -988,10 +992,15 @@ function renderRail() {
   spark($("railSpark"), (S.hist || []).map((h) => h[0]), (S.hist || []).map((h) => h[1]));
 }
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && ["pSearch", "ppQ", "gBanQ"].includes(e.target.id)) {      // clears a search box first, then leaves it
+    if (e.target.value) { e.target.value = ""; e.target.dispatchEvent(new Event("input", { bubbles: true })); } else e.target.blur();
+    return;
+  }
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA") return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
   const KEYV = { 2: 5, 3: 6, 4: 9, 5: 10, 6: 11, 7: 7, 8: 8, 9: 12 };
+  if (/^[1-9gmrsv]$/.test(k) && $("modal").classList.contains("on")) closeModal();      // else the page changes behind the window
   if (e.key === "1") setView(wmode); else if (KEYV[e.key]) setView(KEYV[e.key]);
   else if (k === "g") setView(4); else if (k === "m") setView(2); else if (k === "r") setView(1); else if (k === "s") setView(3);
   else if (k === "p") toggleRail();
@@ -1106,7 +1115,6 @@ function drawGlobe(t, dt) {
   if (GS.grid) for (let la = -75; la <= 75; la += 15) { let pen = false; for (let lo = -180; lo <= 180; lo += 4) { const v = vec(la, lo), q = P(v[0], v[1], v[2]); if (q[2] > 0) { pen ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); pen = true; } else pen = false; } }
   ctx.stroke();
   // countries
-  const placedNames = [];
   if (world) {
     const hiRes = R > Math.min(CW, CH) * 0.9;
     const bAll = new Path2D(), bAct = new Path2D(), bLive = new Path2D(), beat = 0.5 + 0.5 * Math.sin(t / 700);
@@ -1153,7 +1161,8 @@ function drawGlobe(t, dt) {
   g = ctx.createRadialGradient(cx - R * 0.25, cy - R * 0.3, R * 0.2, cx, cy, R);
   g.addColorStop(0, "rgba(255,255,255,.04)"); g.addColorStop(0.75, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,5,20,.55)");
   ctx.fillStyle = g; ctx.fillRect(cx - R, cy - R, 2 * R, 2 * R);
-  // country labels
+  ctx.restore();
+  // country labels: outside the clip, so the ones near the edge of the globe aren't cut off
   if (world) {
     const placed = [];
     const act = Object.entries(agg).sort((a, b) => b[1].n - a[1].n);
@@ -1161,9 +1170,7 @@ function drawGlobe(t, dt) {
       labelBox(`${c.n.toUpperCase()} · ${a.n}`, q[0], q[1], placed); }
     if (G.zoom > 1.9) for (const c of world.list) { if (agg[c.c]) continue; if (c.a * G.zoom * G.zoom < 60) continue;
       const q = P(c.lv[0], c.lv[1], c.lv[2]); if (q[2] < 0.3) continue; plainLabel(c.n.toUpperCase(), q[0], q[1], placed, 0.55 * q[2]); }
-    placedNames.push(...placed);
   }
-  ctx.restore();
   // subsolar marker
   if (GS.night && ss[2] > 0) { g = ctx.createRadialGradient(ss[0], ss[1], 0, ss[0], ss[1], 26); g.addColorStop(0, "rgba(255,240,150,.95)"); g.addColorStop(0.3, "rgba(255,200,60,.35)"); g.addColorStop(1, "rgba(255,180,0,0)");
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ss[0], ss[1], 26, 0, 7); ctx.fill(); ctx.font = "700 9px " + mono(); ctx.fillStyle = "#ffe07a"; ctx.fillText("SUBSOLAR", ss[0] + 10, ss[1] + 3); }
@@ -1192,7 +1199,7 @@ function drawGlobe(t, dt) {
     const v = vec(p.lat, p.lon), q = P(v[0], v[1], v[2]);
     if (q[2] > 0) peerMarker(o, q[0], q[1], Math.min(1.4, 0.8 + G.zoom * 0.15));
   }
-  if (hv) { const q = P(hv[0], hv[1], hv[2]); if (q[2] > 0) youMarker(q[0], q[1], t, "YOU · " + (home.name || "")); }
+  if (hv) { const q = P(hv[0], hv[1], hv[2]); if (q[2] > 0) youMarker(q[0], q[1], t, ["YOU", home.name].filter(Boolean).join(" · ")); }
   // HUD ring: only around the globe, never across it when you zoom in
   const ringR = Math.min(R * 1.12, Math.min(CW, CH) * 0.495);
   if (GS.ring && ringR > R * 1.03) {
@@ -1262,7 +1269,7 @@ function drawMap(t, dt) {
     }
     peerMarker(o, px, py);
   }
-  if (home) youMarker(X(home.lon), Y(home.lat), t, "YOU · " + (home.name || ""));
+  if (home) youMarker(X(home.lon), Y(home.lat), t, ["YOU", home.name].filter(Boolean).join(" · "));
 }
 
 // ------------------------------------------------------------------ RADAR
@@ -1393,7 +1400,7 @@ function countryTip(c, ll) {
   const a = agg[c.c], ns = (v, p, n) => Math.abs(v).toFixed(2) + "°" + (v >= 0 ? p : n);
   const coord = `${ns(ll.lat, "N", "S")} ${ns(ll.lon, "E", "W")}`;
   const un = (sharing.has(c.c) ? `<div class="l-g">◉ sharing right now: counts towards your globe</div>` : "") + (unlockedCC.has(c.c) ? `<div class="l-y">★ in your passport</div>` : `<div class="l-d">no passport stamp yet</div>`);
-  if (!a) return `<div class="h"><span class="cc">${esc(c.c)}</span>${esc(c.nl.toUpperCase())}</div><div class="l-d">${aggAll[c.c] ? aggAll[c.c] + " peer(s) here, hidden by the focus filter" : "no peers here right now"}</div>${un}<div class="l-d">${coord} · click to fly here</div>`;
+  if (!a) return `<div class="h"><span class="cc">${esc(c.c)}</span>${esc(c.nl.toUpperCase())}</div><div class="l-d">${aggAll[c.c] ? aggAll[c.c] + ` peer${aggAll[c.c] === 1 ? "" : "s"} here, hidden by the focus filter` : "no peers here right now"}</div>${un}<div class="l-d">${coord} · click to fly here</div>`;
   return `<div class="h"><span class="cc">${esc(c.c)}</span>${esc(c.nl.toUpperCase())}</div>
   <div>${a.n} peer${a.n > 1 ? "s" : ""} · <span class="dn">↓ ${fmtR(a.dl)}</span> · <span class="up">↑ ${fmtR(a.ul)}</span></div>
   <div>🔒 <span class="l-g">${a.enc}/${a.n} encrypted</span> · 🔓 <span class="l-p">${a.plain} plaintext</span></div>${un}
@@ -1429,36 +1436,10 @@ async function loadPeer() {
   <div class="host">${p.host ? esc(p.host) : d.host_done ? "<span class='l-d'>no reverse DNS name</span>" : "<span class='l-d'>resolving reverse DNS…</span>"}</div>
   <div class="badges">${badges.map((b) => `<span class="bd ${b[0]}"${T(b[2])}${BADGE_FX[b[2]] ? FXA([["flag", BADGE_FX[b[2]]]], 0) : ""}>${b[1]}</span>`).join("")}</div>
   <div class="fhint">Click an <b>underlined value</b> or a badge to focus every view on peers like this one.</div>${p.bad ? `<div class="l-p">⚠ ${esc(p.bad)}</div>` : ""}</div>
-  ${window.svPeer ? svPeer(p) : ""}
   ${window.plusDrawer ? plusDrawer(d) : ""}
-  <div class="sec2"><h4>IDENTITY</h4><div class="kv">
-    ${row("client", `<span class="flink"${FXA([["cl", p.cl]], 0)} title="Focus every view on ${esc(p.cl)} peers">${esc(p.cl)}</span>`)}${row("peer-id prefix", d.raw.peer_id_client ? `<code>${esc(d.raw.peer_id_client)}</code>` : null)}
-    ${row("decoded", d.pid ? `${esc(d.pid.style)} · code <b>${esc(d.pid.code)}</b> · v${esc(d.pid.version)}` : null)}
-    ${row("OS guess", d.os ? `<b class="flink"${p.os ? FXA([["os", p.os]], 0) : ""}>${esc(d.os)}</b> <span class="l-d">· ${esc(d.os_conf)} confidence</span><div class="l-d" style="font-size:11px">${esc(d.os_why)}</div>` : d.ping ? "<span class='l-d'>no ping reply, so no TTL to go on</span>" : "<span class='l-d'>waiting for a ping</span>")}
-    ${row("reverse DNS", p.host ? esc(p.host) : null)}
-  </div></div>
-  <div class="sec2"><h4>LOCATION</h4><div class="kv">
-    ${row("city", p.city ? esc(p.city) + (g.regionName ? ", " + esc(g.regionName) : "") + (g.zip ? " " + esc(g.zip) : "") : null)}
-    ${row("country", `<span class="flink"${FXA([["cc", p.cc]], 0)} title="Focus every view on peers in ${esc(p.co || p.cc)}"><span class="cc" style="color:var(--g)">${esc(p.cc)}</span> ${esc(p.co || "")}</span>${g.continent ? " · " + esc(g.continent) : ""}`)}
-    ${row("coordinates", p.lat != null ? `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}${p.approx ? " <span class='l-d'>(country centre, approx)</span>" : ""}` : null)}
-    ${row("time zone", g.timezone ? `${esc(g.timezone)} · their time <b>${esc(d.local_time || "")}</b>` : null)}
-    ${row("distance", p.dist != null ? `${km(p.dist)} <span class="l-d">(${fmtN(Math.round(p.dist * 0.621371))} mi)</span>` : null)}
-    ${row("bearing", p.brg != null ? `${p.brg.toFixed(1)}° ${compass(p.brg)} <span class="l-d">from ${esc(d.home && d.home.name || "you")}</span>` : null)}
-  </div><button class="dbtn" onclick="locatePeer()">◎ LOCATE ON GLOBE</button></div>
-  <div class="sec2"><h4>NETWORK</h4><div class="kv">
-    ${row("ISP", p.isp ? `<span class="flink"${FXA([["isp", p.isp]], 0)}>${esc(p.isp)}</span>` : null)}${row("organisation", esc(g.org))}${row("ASN", p.asn ? `<span class="flink"${FXA([["asn", p.asn]], 0)}>${esc(p.asn)}</span>` : null)}${row("AS name", esc(g.asname))}
-    ${row("network type", kind)}${row("IP version", "IPv" + d.ip_version)}
-    ${row("port", p.port + (d.default_port ? " <span class='l-y'>(classic 6881–6889 BitTorrent range)</span>" : ""))}
-    ${row("transport", esc(d.raw.connection || (p.utp ? "µTP" : "BT")))}${row("direction", p.fl.includes("I") ? "they connected to you (inbound)" : "you connected to them (outbound)")}
-    ${row("discovered via", `<span class="flink"${FXA([["src", p.src]], 0)}>${esc(p.src)}</span>`)}
-  </div></div>
-  <div class="sec2"><h4>LATENCY &amp; PHYSICS</h4><div class="kv">
-    ${row("ping", d.ping && d.ping.rtt != null ? `<span class="${latCls(d.ping.rtt)}">${d.ping.rtt} ms</span> <span class="l-d">(${esc(d.ping.method)}, ${fmtDur(Date.now() / 1000 - d.ping.t)} ago)</span>` : d.ping ? `<span class="l-p">${esc(d.ping.method)}</span> <span class="l-d">(ICMP blocked or filtered)</span>` : "pending")}
-    ${row("TTL", d.ping && d.ping.ttl != null ? d.ping.ttl + (d.hops != null ? ` <span class="l-d">→ started at ${d.ttl0}, ≈${d.hops} hops away</span>` : "") : null)}
-    ${row("light-speed limit", d.climit != null ? `${d.climit} ms round trip <span class="l-d">(fibre, straight line)</span>` : null)}
-    ${row("path efficiency", d.eff != null ? `${d.eff}% <span class="l-d">of the physical best</span>` : null)}
-  </div>${d.pings.length > 1 ? `<canvas class="spark" id="pingSpark" style="height:46px;margin-top:6px"></canvas>` : ""}</div>
+  ${window.svPeer ? svPeer(p) : ""}
   <div class="sec2"><h4>TRANSFER</h4><div class="kv">
+    ${row("torrent", esc(d.torrent))}${row("also sharing", d.other_torrents.length ? d.other_torrents.map(esc).join("<br>") : null)}
     ${row("downloading", `<span class="dn">${fmtR(p.dl)}</span> <span class="l-d">peak ${fmtR(d.peak_dl)}</span>`)}
     ${row("uploading", `<span class="up">${fmtR(p.ul)}</span> <span class="l-d">peak ${fmtR(d.peak_ul)}</span>`)}
     ${row("got from them", fmtB(p.tdl))}${row("sent to them", fmtB(p.tul))}
@@ -1467,12 +1448,38 @@ async function loadPeer() {
     ${row("relevance", d.raw.relevance != null ? pct(d.raw.relevance, 1) + " <span class='l-d'>of their pieces are ones you need</span>" : null)}
     ${row("files", d.raw.files ? esc(d.raw.files) : null)}
   </div><canvas class="spark" id="spdSpark" style="margin-top:6px"></canvas></div>
-  <div class="sec2"><h4>PROTOCOL FLAGS</h4><div class="flagl">${d.flags.length ? d.flags.map((f) => `<div><b>${esc(f.f)}</b>${esc(f.d)}</div>`).join("") : "<span class='l-d'>none</span>"}</div></div>
+  <div class="sec2"><h4>LOCATION</h4><div class="kv">
+    ${row("city", p.city ? esc(p.city) + (g.regionName ? ", " + esc(g.regionName) : "") + (g.zip ? " " + esc(g.zip) : "") : null)}
+    ${row("country", !p.cc ? null : `<span class="flink"${FXA([["cc", p.cc]], 0)} title="Focus every view on peers in ${esc(p.co || p.cc)}"><span class="cc" style="color:var(--g)">${esc(p.cc)}</span> ${esc(p.co || "")}</span>${g.continent ? " · " + esc(g.continent) : ""}`)}
+    ${row("coordinates", p.lat != null ? `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}${p.approx ? " <span class='l-d'>(country centre, approx)</span>" : ""}` : null)}
+    ${row("time zone", g.timezone ? `${esc(g.timezone)} · their time <b>${esc(d.local_time || "")}</b>` : null)}
+    ${row("distance", p.dist != null ? `${km(p.dist)} <span class="l-d">(${fmtN(Math.round(p.dist * 0.621371))} mi)</span>` : null)}
+    ${row("bearing", p.brg != null ? `${p.brg.toFixed(1)}° ${compass(p.brg)} <span class="l-d">from ${esc(d.home && d.home.name || "you")}</span>` : null)}
+  </div><button class="dbtn" onclick="locatePeer()">◎ LOCATE ON GLOBE</button></div>
+  <div class="sec2"><h4>IDENTITY</h4><div class="kv">
+    ${row("client", `<span class="flink"${FXA([["cl", p.cl]], 0)} title="Focus every view on ${esc(p.cl)} peers">${esc(p.cl)}</span>`)}${row("peer-id prefix", d.raw.peer_id_client ? `<code>${esc(d.raw.peer_id_client)}</code>` : null)}
+    ${row("decoded", d.pid ? `${esc(d.pid.style)} · code <b>${esc(d.pid.code)}</b> · v${esc(d.pid.version)}` : null)}
+    ${row("OS guess", d.os ? `<b class="flink"${p.os ? FXA([["os", p.os]], 0) : ""}>${esc(d.os)}</b> <span class="l-d">· ${esc(d.os_conf)} confidence</span><div class="l-d" style="font-size:11px">${esc(d.os_why)}</div>` : d.ping ? "<span class='l-d'>no ping reply, so no TTL to go on</span>" : "<span class='l-d'>waiting for a ping</span>")}
+    ${row("reverse DNS", p.host ? esc(p.host) : null)}
+  </div></div>
+  <div class="sec2"><h4>NETWORK</h4><div class="kv">
+    ${row("ISP", p.isp ? `<span class="flink"${FXA([["isp", p.isp]], 0)}>${esc(p.isp)}</span>` : null)}${row("organisation", esc(g.org))}${row("ASN", p.asn ? `<span class="flink"${FXA([["asn", p.asn]], 0)}>${esc(p.asn)}</span>` : null)}${row("AS name", esc(g.asname))}
+    ${row("network type", kind)}${row("IP version", "IPv" + d.ip_version)}
+    ${row("port", p.port + (d.default_port ? " <span class='l-y'>(classic 6881–6889 BitTorrent range)</span>" : ""))}
+    ${row("transport", esc(d.raw.connection || (p.utp ? "µTP" : "BT")))}${row("direction", p.fl.includes("I") ? "they connected to you (inbound)" : "you connected to them (outbound)")}
+    ${row("discovered via", `<span class="flink"${FXA([["src", p.src]], 0)}>${esc(p.src)}</span>`)}
+  </div></div>
   <div class="sec2"><h4>SESSION</h4><div class="kv">
-    ${row("torrent", esc(d.torrent))}${row("also sharing", d.other_torrents.length ? d.other_torrents.map(esc).join("<br>") : null)}
     ${row("first seen", fmtDT(d.first_seen))}${row("connected", d.connected_since ? `${fmtDT(d.connected_since)} <span class="l-d">(${fmtDur(Date.now() / 1000 - d.connected_since)})</span>` : null)}
     ${row("reconnects", d.reconnects)}
   </div></div>
+  <div class="sec2"><h4>LATENCY &amp; PHYSICS</h4><div class="kv">
+    ${row("ping", d.ping && d.ping.rtt != null ? `<span class="${latCls(d.ping.rtt)}">${d.ping.rtt} ms</span> <span class="l-d">(${esc(d.ping.method)}, ${fmtDur(Date.now() / 1000 - d.ping.t)} ago)</span>` : d.ping ? `<span class="l-p">${esc(d.ping.method)}</span> <span class="l-d">(ICMP blocked or filtered)</span>` : "pending")}
+    ${row("TTL", d.ping && d.ping.ttl != null ? d.ping.ttl + (d.hops != null ? ` <span class="l-d">→ started at ${d.ttl0}, ≈${d.hops} hops away</span>` : "") : null)}
+    ${row("light-speed limit", d.climit != null ? `${d.climit} ms round trip <span class="l-d">(fibre, straight line)</span>` : null)}
+    ${row("path efficiency", d.eff != null ? `${d.eff}% <span class="l-d">of the physical best</span>` : null)}
+  </div>${d.pings.length > 1 ? `<canvas class="spark" id="pingSpark" style="height:46px;margin-top:6px"></canvas>` : ""}</div>
+  <div class="sec2"><h4>PROTOCOL FLAGS</h4><div class="flagl">${d.flags.length ? d.flags.map((f) => `<div><b>${esc(f.f)}</b>${esc(f.d)}</div>`).join("") : "<span class='l-d'>none</span>"}</div></div>
   <div class="sec2"><details><summary class="l-g" style="cursor:pointer;font-size:10.5px;letter-spacing:2px">RAW // qBittorrent + geo</summary>
   <pre class="raw">${esc(JSON.stringify({ qbittorrent: d.raw, geo: d.geo }, null, 2))}</pre></details></div>`);
   dr.scrollTop = scroll;
@@ -1494,9 +1501,9 @@ function spark(c, a, b, colA = "#4fc3f7", colB = "#ff8a65") {
 // ------------------------------------------------------------------ PEERS view
 const byName = new Intl.Collator("en", { numeric: true, sensitivity: "base" });      // 9 comes before 10
 let pSort = { k: "rate", asc: false }, pFilter = "all", pSearch = "";
-const PCOLS = [["ip", "IP:PORT", 0, 165, "c-IP"], ["host", "HOST", 0, 230, "c-HOST"], ["loc", "LOCATION", 0, 160, "c-LOCATION"], ["isp", "NETWORK", 0, 210, "c-NETWORK"],
-  ["cl", "CLIENT", 0, 175, "c-CLIENT"], ["link", "LINK", 0, 120, "c-LINK"], ["enc", "ENC", 0, 64, "c-ENC"], ["ping", "PING", 1, 72, "c-PING"], ["dist", "DIST", 1, 82, "c-DIST"],
-  ["dl", "↓", 1, 84, "c-DL"], ["ul", "↑", 1, 84, "c-UL"], ["pg", "HAS", 1, 92, "c-HAS"], ["age", "UP", 1, 70, "c-UP"], ["ts", "THREAT", 1, 76, "c-THREAT"]];
+const PCOLS = [["ip", "IP:PORT", 0, 165, "c-IP"], ["loc", "LOCATION", 0, 160, "c-LOCATION"], ["cl", "CLIENT", 0, 175, "c-CLIENT"], ["dl", "↓", 1, 84, "c-DL"], ["ul", "↑", 1, 84, "c-UL"],
+  ["ts", "THREAT", 1, 76, "c-THREAT"], ["pg", "HAS", 1, 92, "c-HAS"], ["enc", "ENC", 0, 64, "c-ENC"], ["ping", "PING", 1, 72, "c-PING"], ["isp", "NETWORK", 0, 210, "c-NETWORK"],
+  ["host", "HOST", 0, 230, "c-HOST"], ["link", "LINK", 0, 120, "c-LINK"], ["dist", "DIST", 1, 82, "c-DIST"], ["age", "UP", 1, 70, "c-UP"]];
 let PW = (() => { try { return JSON.parse(localStorage.getItem("ss.pcols")) || {}; } catch (e) { return {}; } })();
 const pw = (c) => PW[c[0]] || c[3];
 function applyPW() {
@@ -1508,17 +1515,17 @@ function renderPeersView() {
   const el = $("v5");
   if (!el.dataset.init) {
     el.innerHTML = `<div class="toolbar"><input id="pSearch" placeholder="filter: ip, city, isp, client, host…">
-      ${[["all", "ALL"], ["enc", "ENC"], ["plain", "PLAIN"], ["vpn", "VPN"], ["dc", "DC"], ["mob", "MOB"], ["utp", "UTP"], ["in", "IN"], ["active", "ACTIVE"]].map(([f, k]) => `<button class="chip${f === "all" ? " on" : ""}" data-pf="${f}"${T(k)}>${k === "UTP" ? "µTP" : k}</button>`).join("")}
-      <span id="pCount" class="l-d" style="margin-left:auto"></span><button class="btn" id="pReset" title="Reset column widths">↔ reset columns</button></div>
+      ${[["all", "ALL"], ["active", "ACTIVE"], ["plain", "PLAIN"], ["enc", "ENC"], ["vpn", "VPN"], ["dc", "DC"], ["mob", "MOB"], ["in", "IN"], ["utp", "UTP"]].map(([f, k]) => `<button class="chip${f === "all" ? " on" : ""}" data-pf="${f}"${T(k)}>${k === "UTP" ? "µTP" : k}</button>`).join("")}
+      <span id="pCount" class="l-d" style="margin-left:auto"></span><button class="btn" id="pReset" title="Original column widths, busiest peers first">↔ reset columns</button></div>
       <div class="l-d" style="font-size:11px;margin:-4px 0 8px">Drag a column edge to resize it · double-click an edge to fit · click a country, network or client in a row to focus every view on it</div>
       <div class="twrap"><table class="pt fixed"><colgroup>${PCOLS.map(() => "<col>").join("")}</colgroup><thead><tr>${PCOLS.map((c, i) => `<th data-s="${c[0]}" class="${c[2] ? "r" : ""}"${T(c[4])}>${c[1]}<span class="rg" data-i="${i}"></span></th>`).join("")}</tr></thead><tbody id="pBody"></tbody></table></div>`;
     el.dataset.init = 1;
     applyPW();
     $("pSearch").oninput = (e) => { pSearch = e.target.value.toLowerCase(); renderPeersView(); };
-    $("pReset").onclick = () => { PW = {}; localStorage.removeItem("ss.pcols"); applyPW(); };
+    $("pReset").onclick = () => { PW = {}; localStorage.removeItem("ss.pcols"); applyPW(); pSort = { k: "rate", asc: false }; renderPeersView(); };
     el.querySelectorAll("[data-pf]").forEach((b) => b.onclick = () => { pFilter = b.dataset.pf; el.querySelectorAll("[data-pf]").forEach((x) => x.classList.toggle("on", x === b)); renderPeersView(); });
-    el.querySelectorAll("th").forEach((th) => th.onclick = (e) => { if (e.target.classList.contains("rg")) return; const k = th.dataset.s; pSort = { k, asc: pSort.k === k ? !pSort.asc : false }; renderPeersView(); });
-    $("pBody").onclick = (e) => { const tr = e.target.closest("tr"); if (tr) openPeer(tr.dataset.h, tr.dataset.k); };
+    el.querySelectorAll("th").forEach((th) => th.onclick = (e) => { if (e.target.classList.contains("rg")) return; const k = th.dataset.s; pSort = { k, asc: pSort.k === k ? !pSort.asc : ["ip", "loc", "cl", "isp", "host"].includes(k) }; renderPeersView(); });      // names A to Z first, numbers biggest first
+    $("pBody").onclick = (e) => { const tr = e.target.closest("tr[data-k]"); if (tr) openPeer(tr.dataset.h, tr.dataset.k); };
     el.querySelectorAll(".rg").forEach((g) => {
       g.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); const i = +g.dataset.i, c = PCOLS[i], x0 = e.clientX, w0 = pw(c); g.classList.add("drag");
         const mv = (ev) => { PW[c[0]] = Math.max(40, Math.round(w0 + (ev.clientX - x0) / (g.currentCSSZoom || 1))); applyPW(); };
@@ -1536,7 +1543,7 @@ function renderPeersView() {
     if (pFilter === "enc" && !p.enc) return false; if (pFilter === "plain" && p.enc) return false; if (pFilter === "vpn" && !p.prx) return false;
     if (pFilter === "dc" && !p.dc) return false; if (pFilter === "mob" && !p.mob) return false; if (pFilter === "utp" && !p.utp) return false;
     if (pFilter === "in" && !p.fl.includes("I")) return false; if (pFilter === "active" && !rate(p)) return false;
-    if (pSearch) { const hay = [p.ip, p.host, p.city, p.co, p.cc, p.isp, p.asn, p.cl].join(" ").toLowerCase(); if (!hay.includes(pSearch)) return false; }
+    if (pSearch) { const hay = [p.ip.includes(":") ? `[${p.ip}]:${p.port} ${p.ip}` : `${p.ip}:${p.port}`, p.host, p.city, p.co, p.cc, p.isp, p.asn, p.cl].join(" ").toLowerCase(); if (!hay.includes(pSearch.trim())) return false; }
     return true; });
   const val = { ip: (p) => p.ip, host: (p) => p.host || "", loc: (p) => (p.co || "") + " " + (p.city || ""), isp: (p) => p.isp || "", cl: (p) => p.cl, link: (p) => (p.utp ? 1 : 0) + (p.fl.includes("I") ? 2 : 0),
     enc: (p) => p.enc, ping: (p) => p.ping, dist: (p) => p.dist, dl: (p) => p.dl, ul: (p) => p.ul, pg: (p) => p.pg, age: (p) => p.age, ts: (p) => p.ts || 0, rate: (p) => rate(p) };
@@ -1545,15 +1552,20 @@ function renderPeersView() {
   list.sort((a, b) => { const x = f(a), y = f(b); if (none(x) || none(y)) return none(x) - none(y); const r = typeof x === "string" ? byName.compare(x, y) : x - y; return pSort.asc ? r : -r; });
   $("pCount").textContent = `${list.length} of ${S.peers.length} connections${fOn() ? " · focus filter on" : ""}`;
   const bdg = (k, cls, txt) => `<span class="bdg ${cls}"${T(k)}>${txt || k}</span>`;
-  put($("pBody"), list.map((p) => `<tr data-h="${esc(p.h)}" data-k="${esc(p.k)}" data-ip="${esc(p.ip)}"${focusIP === p.ip ? ' class="hl"' : ""}>
-    <td class="l-ip" title="${esc(p.ip)}:${p.port}">${esc(p.ip)}:${p.port}</td><td class="l-c" title="${esc(p.host || "no reverse DNS name")}">${esc(p.host || "")}</td>
-    <td title="${esc([p.city, p.rg, p.co].filter(Boolean).join(", "))}"><span class="l-g flink"${FXA([["cc", p.cc]], 0)}>${esc(p.cc)}</span> ${esc(p.city || p.co || "")}</td>
-    <td title="${esc(p.asn || "")}"><span class="flink"${p.isp ? FXA([["isp", p.isp]], 0) : ""}>${esc(p.isp || "")}</span>${p.prx ? bdg("VPN", "l-y") : p.dc ? bdg("DC", "l-o") : p.mob ? bdg("MOB", "l-c") : ""}${p.bad ? bdg("FLAGGED", "l-p", "⚠") : ""}</td>
-    <td title="${esc(p.cl)}"><span class="flink"${FXA([["cl", p.cl]], 0)}>${esc(p.cl)}</span></td><td class="l-d"><span${T(p.utp ? "UTP" : "TCP")}>${p.utp ? "µTP" : "TCP"}</span> <span${T(p.fl.includes("I") ? "IN" : "OUT")}>${p.fl.includes("I") ? "IN" : "OUT"}</span> ${p.src !== "incoming" ? `<span${T(p.src)}>${p.src}</span>` : ""}</td>
-    <td>${p.enc === 2 ? `<span class='l-g'${T("RC4")}>RC4</span>` : p.enc === 1 ? `<span class='l-y'${T("HS")}>HS</span>` : `<span class='l-p'${T("PLAIN")}>PLAIN</span>`}</td>
-    <td class="r ${latCls(p.ping)}">${p.ping != null ? p.ping + " ms" : "—"}</td><td class="r">${km(p.dist)}</td>
-    <td class="r dn">${p.dl ? fmtR(p.dl) : ""}</td><td class="r up">${p.ul ? fmtR(p.ul) : ""}</td>
-    <td class="r"><span class="mini"><i style="width:${p.pg * 100}%;background:${progColor(p.pg)}"></i></span>${(p.pg * 100).toFixed(0)}%</td><td class="r l-d">${fmtDur(p.age)}</td><td class="r">${p.ts ? `<span class="tsb ${p.ts >= 60 ? "hi" : p.ts >= 30 ? "md" : "lo"}">${p.ts}</span>` : "<span class='l-d'>·</span>"}</td></tr>`).join(""));
+  const cell = {      // one per column: PCOLS says in which order
+    ip: (p) => `<td class="l-ip" title="${esc(p.ip)}:${p.port}">${esc(p.ip)}:${p.port}</td>`,
+    loc: (p) => `<td title="${esc([p.city, p.rg, p.co].filter(Boolean).join(", "))}"><span class="l-g flink"${FXA([["cc", p.cc]], 0)}>${esc(p.cc)}</span> ${esc(p.city || p.co || "")}</td>`,
+    cl: (p) => `<td title="${esc(p.cl)}"><span class="flink"${FXA([["cl", p.cl]], 0)}>${esc(p.cl)}</span></td>`,
+    dl: (p) => `<td class="r dn">${p.dl ? fmtR(p.dl) : ""}</td>`, ul: (p) => `<td class="r up">${p.ul ? fmtR(p.ul) : ""}</td>`,
+    ts: (p) => `<td class="r">${p.ts ? `<span class="tsb ${p.ts >= 60 ? "hi" : p.ts >= 30 ? "md" : "lo"}">${p.ts}</span>` : "<span class='l-d'>·</span>"}</td>`,
+    pg: (p) => `<td class="r"><span class="mini"><i style="width:${p.pg * 100}%;background:${progColor(p.pg)}"></i></span>${(p.pg * 100).toFixed(0)}%</td>`,
+    enc: (p) => `<td>${p.enc === 2 ? `<span class='l-g'${T("RC4")}>RC4</span>` : p.enc === 1 ? `<span class='l-y'${T("HS")}>HS</span>` : `<span class='l-p'${T("PLAIN")}>PLAIN</span>`}</td>`,
+    ping: (p) => `<td class="r ${latCls(p.ping)}">${p.ping != null ? p.ping + " ms" : "—"}</td>`, dist: (p) => `<td class="r">${km(p.dist)}</td>`,
+    isp: (p) => `<td title="${esc(p.asn || "")}"><span class="flink"${p.isp ? FXA([["isp", p.isp]], 0) : ""}>${esc(p.isp || "")}</span>${p.prx ? bdg("VPN", "l-y") : p.dc ? bdg("DC", "l-o") : p.mob ? bdg("MOB", "l-c") : ""}${p.bad ? bdg("FLAGGED", "l-p", "⚠") : ""}</td>`,
+    host: (p) => `<td class="l-c" title="${esc(p.host || "no reverse DNS name")}">${esc(p.host || "")}</td>`,
+    link: (p) => `<td class="l-d"><span${T(p.utp ? "UTP" : "TCP")}>${p.utp ? "µTP" : "TCP"}</span> <span${T(p.fl.includes("I") ? "IN" : "OUT")}>${p.fl.includes("I") ? "IN" : "OUT"}</span> ${p.src !== "incoming" ? `<span${T(p.src)}>${p.src}</span>` : ""}</td>`,
+    age: (p) => `<td class="r l-d">${fmtDur(p.age)}</td>` };
+  put($("pBody"), list.map((p) => `<tr data-h="${esc(p.h)}" data-k="${esc(p.k)}" data-ip="${esc(p.ip)}"${focusIP === p.ip ? ' class="hl"' : ""}>${PCOLS.map((c) => cell[c[0]](p)).join("")}</tr>`).join("") || `<tr><td colspan="${PCOLS.length}" class="l-d">${S.peers.length ? "No connected peer matches. Clear the search, pick ALL, or press Esc to drop the focus filter." : "No peers connected right now."}</td></tr>`);
 }
 
 // ------------------------------------------------------------------ SECURITY view
@@ -1586,7 +1598,7 @@ function renderSec(d) {
   const checks = a.checks.slice().sort((x, y) => order[x.status] - order[y.status] || y.w - x.w);
   const todo = checks.filter((c) => c.status === "fail" || c.status === "warn").slice(0, 3);
   const ad = ks.adapter;
-  const ksState = ks.tripped ? `<span class="l-p">TRIPPED</span> · ${esc(ks.reason)} · ${ks.stopped} torrent(s) stopped ${fmtDur(nowS - ks.trip_t)} ago`
+  const ksState = ks.tripped ? `<span class="l-p">TRIPPED</span> · ${esc(ks.reason)} · ${ks.stopped} torrent${ks.stopped === 1 ? "" : "s"} stopped ${fmtDur(nowS - ks.trip_t)} ago`
     : ks.armed ? `<span class="l-g">ARMED</span> for ${fmtDur(nowS - ks.armed_since)}` : `<span class="l-d">OFF: nothing stops your torrents if the VPN drops</span>`;
   const vpnLine = ks.vpn_ok === true ? `<span class="dot" style="background:var(--g)"></span><span class="l-g">UP</span> · ${esc(ks.why)}`
     : ks.vpn_ok === false ? `<span class="dot" style="background:var(--pink)"></span><span class="l-p">DOWN</span> · ${esc(ks.why)}` : `<span class="dot" style="background:#557"></span>unknown · ${esc(ks.why || "")}`;
@@ -1597,23 +1609,24 @@ function renderSec(d) {
     : `${esc(s.own_ip)} · ${s.own_kind === "vpn" ? "<span class='l-g'>VPN</span>" : sh.outside ? "<span class='l-y'>this app only</span>" : "<span class='l-p'>home network</span>"}${s.own_isp ? " · " + esc(s.own_isp) : ""}`;
   const lockBtn = s.bind_to ? `<button class="btn yel" data-act="bindvpn">🔒 LOCK QBITTORRENT TO ${esc(s.bind_to.toUpperCase())}</button>` : "";
   const tile = (cls, big, label, sub, attrs, tip) => `<div class="stile ${cls}"${attrs}${tip ? TT(label, tip) : ""}><div class="b">${big}</div><div class="lb">${label}</div><div class="sb">${sub}</div></div>`;
-  const threatN = d.flagged.length + W.length;
+  const threatN = new Set(d.flagged.concat(W).map((p) => p.h + p.k)).size;      // a leech client can be a watcher too
   const strip = `<div class="sstrip">
-    ${tile(a.grade === "A" || a.grade === "B" ? "ok" : a.grade === "C" ? "warn" : "bad", `<span style="color:${GRADE_COL[a.grade]}">${a.grade}</span>`, "POSTURE", `${a.score}/100 · ${a.fail} fail · ${a.warn} warn`, ` data-jump="sChk"`, "Weighted score from the checkup below: pass = full points, warn = half, fail = none. Click to jump to the checkup.")}
     ${tile(!s.known ? "" : s.protected ? "ok" : "bad", !s.known ? "?" : s.protected ? "⛨" : "⚠", !s.known ? "SHIELD UNKNOWN" : s.protected ? "SHIELDED" : "EXPOSED", !s.known ? esc(sh.why) : s.protected ? "VPN for " + fmtDur(nowS - s.since) : sh.state === "leak" ? "torrents go around the VPN" : "peers see your home IP", ` data-jump="sProt"`, "Whether peers see your VPN's address or your home address. Seed the World looks at the network adapter qBittorrent's connections really use.")}
     ${tile(ks.tripped ? "bad" : ks.armed ? "ok" : "warn", ks.tripped ? "⚠" : ks.armed ? "ON" : "OFF", "KILL SWITCH", ks.tripped ? "tripped · torrents stopped" : ks.armed ? "armed for " + fmtDur(nowS - ks.armed_since) : "torrents keep going if the VPN drops", ` data-jump="sProt"`, GL.KS[1])}
-    ${tile(ep >= 0.5 ? "ok" : "warn", Math.round(ep * 100) + "%", "ENCRYPTED", `${s.plain} plaintext of ${n} peers`, s.plain ? FXA([["flag", "plain"]]) : "", "Share of connected peers using BitTorrent encryption. Click to see the plaintext ones.")}
     ${tile(threatN ? "bad" : "ok", threatN, "THREATS", `${d.flagged.length} leech · ${W.length} watcher${W.length === 1 ? "" : "s"}`, ` data-jump="sThr"`, "Leech clients plus peers that behave like monitoring nodes. Click to jump to the list.")}
+    ${tile(a.grade === "A" || a.grade === "B" ? "ok" : a.grade === "C" ? "warn" : "bad", `<span style="color:${GRADE_COL[a.grade]}">${a.grade}</span>`, "POSTURE", `${a.score}/100 · ${a.fail} fail · ${a.warn} warn`, ` data-jump="sChk"`, "Weighted score from the checkup below: pass = full points, warn = half, fail = none. Click to jump to the checkup.")}
+    ${tile(ep >= 0.5 ? "ok" : "warn", Math.round(ep * 100) + "%", "ENCRYPTED", `${s.plain} plaintext of ${n} peers`, s.plain ? FXA([["flag", "plain"]]) : "", "Share of connected peers using BitTorrent encryption. Click to see the plaintext ones.")}
   </div>`;
   const fixFirst = todo.length ? `<div class="card fixfirst"><h4>◆ FIX THESE FIRST</h4>${todo.map((c) => `<div class="ff"><span class="st ${c.status}">${ST_TXT[c.status]}</span><b class="l-w">${esc(c.title)}</b>${c.id === "bind" && lockBtn ? lockBtn : c.fix ? `<span class="l-y">→ ${esc(c.fix)}</span>` : ""}</div>`).join("")}</div>` : "";
-  const ksCard = `<div class="card"><h4>◆ KILL SWITCH<span class="r">${ks.trips ? `<span class="l-d">${ks.trips} trip(s) this session</span>` : ""}</span></h4>
+  const ksCard = `<div class="card"><h4>◆ KILL SWITCH<span class="r">${ks.trips ? `<span class="l-d">${ks.trips} trip${ks.trips === 1 ? "" : "s"} this session</span>` : ""}</span></h4>
       <button class="bigbtn ${ks.tripped ? "trip" : ks.armed ? "on" : ""}" data-act="arm">${ks.tripped ? "⚠ TRIPPED: TORRENTS STOPPED" : ks.armed ? "⛨ ARMED · CLICK TO DISARM" : "ARM KILL SWITCH"}</button>
       <div class="ksl"><div>state</div><div>${ksState}${ks.tripped ? ` <button class="btn" data-act="arm" style="margin-left:6px">${ks.vpn_ok === false ? "turn it off" : "reset"}</button>` : ""}</div>
-        <div${TT("Watched adapter", "The network adapter Seed the World checks every 2 s. If it goes down or disappears while armed, the kill switch trips.")} class="u">VPN adapter</div><div>${ad ? `<b class="l-w">${esc(ad.name)}</b> <span class="l-d">${esc(ad.desc || "")}</span>` : "<span class='l-d'>none found</span>"}</div>
         <div>VPN</div><div>${vpnLine}</div>
+        <div${TT("Watched adapter", "The network adapter Seed the World checks every 2 s. If it goes down or disappears while armed, the kill switch trips.")} class="u">VPN adapter</div><div>${ad ? `<b class="l-w">${esc(ad.name)}</b> <span class="l-d">${esc(ad.desc || "")}</span>` : "<span class='l-d'>none found</span>"}</div>
         <div>watch</div><div><select id="ksIface">${adOpts}</select></div></div>
-      ${tog("resume", ks.resume, "Restart torrents when the VPN is back", "After the VPN has been healthy for 15 s, start the torrents it stopped. Off = leave them stopped.")}
       ${tog("checkip", ks.check_ip, "Also trip if torrents go around the VPN", "Catches a VPN that's connected while qBittorrent doesn't use it. Looks at the adapter qBittorrent's connections really use, and at your public IP where that can't be seen.")}
+      ${tog("bootg", d.boot_guard, "Boot guard: arm it every time Seed the World starts", "So torrents can't run unprotected after a reboot.")}
+      ${tog("resume", ks.resume, "Restart torrents when the VPN is back", "After the VPN has been healthy for 15 s, start the torrents it stopped. Off = leave them stopped.")}
       ${d.demo ? `<div style="margin-top:8px"><button class="btn ${d.demo_vpn ? "red" : ""}" data-act="sim">${d.demo_vpn ? "⚡ SIMULATE A VPN DROP" : "↺ RECONNECT THE VPN"}</button> <span class="l-d" style="font-size:11px">demo only</span></div>` : ""}
       <div class="klog">${(ks.log || []).slice().reverse().slice(0, 30).map((x) => `<div><span class="l-t">${fmtT(x.t)}</span><span class="${x.level === "alert" ? "l-p" : x.level === "ok" ? "l-g" : "l-d"}">${esc(x.msg)}</span></div>`).join("") || "<span class='l-d'>no kill switch activity yet</span>"}</div>
     </div>`;
@@ -1624,14 +1637,14 @@ function renderSec(d) {
       ${lockBtn ? `<div style="margin:8px 0 2px">${lockBtn}</div>` : ""}${s.known && sh.outside ? `<div class="note l-y">This app itself goes around the VPN, so the public IP above isn't the one your peers see. Look for split tunneling in your VPN app.</div>` : ""}
       <div class="l-d sl">PUBLIC IP HISTORY · this session</div>
       <div class="iph">${(d.ip_hist || []).map((x) => `<div><span class="l-t">${fmtT(x.t)}</span><b class="${x.prot ? "l-g" : "l-p"}">${esc(x.ip)}</b> <span class="l-d">${esc(x.isp || "?")}${x.city ? " · " + esc(x.city) : ""}</span> ${x.prot ? "<span class='bdg l-y'>VPN</span>" : x.out ? "<span class='bdg l-d'>APP ONLY</span>" : "<span class='bdg l-p'>HOME</span>"}</div>`).join("") || "<span class='l-d'>no change yet</span>"}</div>
-      <div class="note">A leak is your real (home ISP) address reaching peers. Three layers stop it, strongest first:<br>1. <b class="l-w">Lock qBittorrent to the VPN adapter</b> (the button above, or qBittorrent → Options → Advanced → Network interface).<br>2. <b class="l-w">Your VPN app's own kill switch</b> (NordVPN → Settings → Kill Switch).<br>3. <b class="l-w">Seed the World's kill switch</b>, which stops torrents within ~2 s.</div>
+      <div class="note">A leak is your real (home ISP) address reaching peers. Three layers stop it, strongest first:<br>1. <b class="l-w">Lock qBittorrent to the VPN adapter</b> (${lockBtn ? "the button above, or " : ""}qBittorrent → Options → Advanced → Network interface).<br>2. <b class="l-w">Your VPN app's own kill switch</b> (NordVPN → Settings → Kill Switch).<br>3. <b class="l-w">Seed the World's kill switch</b>, which stops torrents within ~2 s.</div>
     </div>`;
   const expCard = `<div class="card"><h4>◆ WHO CAN SEE YOU<span class="r l-d">${n} peers</span></h4>
       <div class="shield"><span class="l-d">visible to</span> <b class="l-w">${n}</b> <span class="l-d">peers in</span> <b class="l-w">${s.countries}</b> <span class="l-d">countries on</span> <b class="l-w">${s.networks}</b> <span class="l-d">networks</span><br>
         <span class="l-d">biggest network:</span> <span class="l-c">${esc((s.biggest || "—").toUpperCase())}</span></div>
-      <div class="l-d sl">TOP COUNTRIES · click to see those peers</div>${bars("exp", d.exposure, null, (k) => [["co", k]])}
+      <div class="l-d sl">TOP COUNTRIES · click to see those peers</div>${bars("exp", d.exposure, null, (k) => [["co", k]], n)}
       <div class="cells" style="margin-top:10px">
-        ${[["INBOUND", s.inbound], ["OUTBOUND", s.outbound], ["VPN/PROXY", s.vpn], ["DATACENTER", s.dc], ["MOBILE", s.mobile], ["UTP", s.utp, "µTP"], ["IPV6", s.ipv6, "IPv6"], ["FLAGGED", s.flagged]]
+        ${[["FLAGGED", s.flagged], ["DATACENTER", s.dc], ["VPN/PROXY", s.vpn], ["MOBILE", s.mobile], ["INBOUND", s.inbound], ["OUTBOUND", s.outbound], ["UTP", s.utp, "µTP"], ["IPV6", s.ipv6, "IPv6"]]
           .map(([k, v, lab]) => `<div class="cell"${T(k)}${v && CELL_FX[k] ? FXA([["flag", CELL_FX[k]]]) : ""}><b>${v}</b><span>${lab || k}</span></div>`).join("")}</div>
     </div>`;
   const encCard = `<div class="card"><h4>◆ ENCRYPTION<span class="r l-d">${n} peers</span></h4>
@@ -1641,7 +1654,7 @@ function renderSec(d) {
         <div class="encn"><div class="big l-w"${FXA([["flag", "enc"]])}>${encN}</div><div class="l-w"${FXA([["flag", "rc4"]])}>${s.enc_full}</div><div class="l-w"${FXA([["flag", "hs"]])}>${s.enc_hs}</div><div class="big l-w"${FXA([["flag", "plain"]])}>${s.plain}</div></div>
       </div>
       <div class="ebar"><i style="width:${ep * 100}%"></i></div>
-      <div class="l-d sl">PLAINTEXT PEERS BY CLIENT</div>${bars("plaincl", d.plain_by_client, null, (k) => [["flag", "plain"], ["cl", k]])}
+      <div class="l-d sl">PLAINTEXT PEERS BY CLIENT</div>${bars("plaincl", d.plain_by_client, null, (k) => [["flag", "plain"], ["cl", k]], s.plain)}
       <div class="note">Encryption hides what the traffic is from your ISP. It doesn't hide your IP from peers: that's the VPN's job.</div>
     </div>`;
   const prow = (p, extra) => `<div class="threat" data-ip="${esc(p.ip)}"><div><span class="l-ip" data-h="${esc(p.h)}" data-k="${esc(p.k)}">${esc(p.ip)}:${p.port}</span> <span class="l-w">${esc(p.cl)}</span><div class="l-d" style="font-size:11px">${esc([p.city, p.co].filter(Boolean).join(", "))} · ${esc(p.isp || "")}</div>${extra}</div><button class="btn red" data-act="ban" data-h="${esc(p.h)}" data-k="${esc(p.k)}">BAN</button></div>`;
@@ -1665,16 +1678,17 @@ function renderSec(d) {
   const TLC = { ks: "KILL SWITCH", ban: "BAN", ip: "PUBLIC IP" };
   const timeline = (d.timeline || []).map((x) => `<div><span class="l-t">${fmtDT(x.t).slice(11)}</span><span class="tlk ${x.k}">${TLC[x.k] || x.k}</span><span class="${x.level === "alert" ? "l-p" : x.level === "ok" ? "l-g" : "l-w"}">${esc(x.msg)}</span></div>`).join("") || "<span class='l-d'>nothing yet: kill switch trips, bans and public IP changes show up here</span>";
   put(el, `
-  <div class="seclay"><div class="secmain">
+  <div class="seclay"><div class="secmain"><div>
   <h3 class="sect" style="margin-top:0">SECURITY // ${S && S.demo ? "demo swarm" : "live"}</h3><p class="sd">Hover anything underlined for what it means · click a tile, number or bar to jump to it or see those peers.</p>
   ${strip}${fixFirst}
   <h3 class="sect" id="sProt">PROTECTION // kill switch and leaks</h3><div class="sg2">${ksCard}${leakCard}</div>
+  </div><div class="secrest">
   <div id="privBox">${window.privHTML || ""}</div>
-  <h3 class="sect" id="sSee">EXPOSURE // who sees you and how</h3><div class="sg2">${expCard}${encCard}</div>
   <h3 class="sect" id="sChk">CHECKUP // your qBittorrent settings</h3><p class="sd">Read from qBittorrent's preferences every minute. Nothing here changes your settings: each item says where to change it.</p>
   <div class="sg2">${chkCards}</div>
+  <h3 class="sect" id="sSee">EXPOSURE // who sees you and how</h3><div class="sg2">${expCard}${encCard}</div>
   <h3 class="sect">TIMELINE // security events this session</h3><div class="card tl">${timeline}</div>
-  </div><aside class="secthr" id="sThr">
+  </div></div><aside class="secthr" id="sThr">
   <h3 class="sect" style="margin-top:0">THREATS <span class="l-d" style="letter-spacing:0;font-weight:400">· ${threatN ? `<span class="l-p">${d.flagged.length} leech · ${W.length} watcher${W.length === 1 ? "" : "s"}</span>` : "all clear"}</span></h3>
   ${watchCard}${leechCard}${banCard}</aside></div>`);
   el.style.setProperty("--secvh", el.clientHeight + "px");
@@ -1713,10 +1727,11 @@ $("v6").addEventListener("click", async (e) => {
 
 // ------------------------------------------------------------------ bar lists with resizable label column
 let LW = (() => { try { return JSON.parse(localStorage.getItem("ss.lw")) || {}; } catch (e) { return {}; } })(), lwDrag = null;
-function bars(id, entries, desc, fxOf) {
+/** of = how many there are in all, when the list shows only the top few or counts every peer more than once */
+function bars(id, entries, desc, fxOf, of) {
   entries = Array.isArray(entries) ? entries : Object.entries(entries || {});
   if (!entries.length) return "<div class='l-d' style='font-size:11.5px'>no data yet</div>";
-  const mx = Math.max(1, ...entries.map((e) => e[1])), tot = entries.reduce((a, e) => a + e[1], 0) || 1;
+  const mx = Math.max(1, ...entries.map((e) => e[1])), tot = of || entries.reduce((a, e) => a + e[1], 0) || 1;
   return `<div class="bl" data-bl="${id}" style="--lw:${LW[id] || 150}px"><div class="grip" data-bl="${id}"${TT("Drag to resize", "Drag this line to widen or narrow the label column. Double-click to fit the longest label.")}></div>${entries.map(([k, v]) => {
     const dsc = desc && (typeof desc === "function" ? desc(k) : desc[k]), fx = fxOf && v ? fxOf(k) : null;
     return `<div class="hb"${fx ? FXA(fx) : ""}${TT(String(k), (dsc ? dsc + "\n\n" : "") + fmtN(v) + " · " + (v / tot * 100).toFixed(1) + "% of " + fmtN(tot) + (fx ? "\n\nClick: show these peers in every view" : ""))}><span class="l">${esc(k)}</span><span class="t"><i style="width:${v / mx * 100}%"></i></span><span class="v">${fmtN(v)}</span></div>`; }).join("")}</div>`;
@@ -1808,10 +1823,11 @@ function receivedAch(a) {
     ${[...days].map(([d, xs]) => `<div class="rday">${d} <span>· ${xs.length} received</span></div>${xs.map(({ f, t, i, no }) => `<div class="rcv" data-id="${f.id}"><span class="no">#${no}</span>${emblem(lvlOf(f, i), 28)}<div style="min-width:0"><div class="n">${esc(f.name)}<span>${esc(t.name.toUpperCase())}</span></div><div class="d">${esc(t.desc)}</div><div class="v">${esc(recVia(t.rec))}</div></div><div class="w"><b>${fmtDT(t.rec.t).slice(11)}</b><br>+${t.points} pts</div></div>`).join("")}`).join("")
       || `<p class="l-d">${all.length ? "Nothing received matches that." : "Nothing unlocked yet. Leave it running and they'll show up here."}</p>`}`;
 }
+const ACH_CATS = ["Seeding", "World", "Downloads", "Speed", "Security", "Network", "Physics"];      // what the app is about comes first
 function renderAch() {
   const a = achData; if (!a) return;
   const s = a.summary, r = s.rank, el = $("v7");
-  const cats = ["ALL"].concat([...new Set(a.families.map((f) => f.cat))]);
+  const cats = ["ALL"].concat([...new Set(a.families.map((f) => f.cat))].sort((x, y) => ACH_CATS.indexOf(x) - ACH_CATS.indexOf(y)));
   let fams = a.families.filter((f) => achCat === "ALL" || f.cat === achCat);
   if (achShow === "got") fams = fams.filter((f) => f.got); else if (achShow === "todo") fams = fams.filter((f) => f.got < f.tiers.length);
   if (achQ.trim()) fams = fams.filter((f) => achHit([f.name, f.cat, f.how].concat(f.tiers.map((t) => t.name + " " + t.desc))));
@@ -1898,7 +1914,7 @@ async function loadNerds() {
   nerdTimer = setTimeout(loadNerds, 2000);
 }
 function kv(rows) { return `<div class="kv">${rows.map(([k, v, d]) => `<div${d ? TT(k, d) + ' class="u"' : ""}>${k}</div><div>${v == null || v === "" ? "—" : v}</div>`).join("")}</div>`; }
-const yes = (b) => b == null ? "—" : b ? "on" : "off";
+const yes = (b) => b == null ? "—" : b ? "on" : "off", lim = (v) => v == null ? "—" : v < 0 ? "no limit" : fmtN(v);
 const STATES = { D: ["downloading", "D · They unchoked you and you're downloading from them."], d: ["want, but choked", "d · You want their pieces but they're not sending (choked you)."],
   U: ["uploading", "U · You unchoked them and you're uploading to them."], u: ["they want, choked", "u · They want your pieces but you're not sending (you choked them)."],
   K: ["unchoked, not wanted", "K · They'd send to you, but they have nothing you need."], "?": ["unchoked, not interested", "? · You'd send to them, but they don't want anything."],
@@ -1916,38 +1932,48 @@ function renderNerds(n) {
   for (const v of w.pings || []) for (let i = 0; i < cnt.length; i++) if (v >= edges[i] && v < edges[i + 1]) { cnt[i]++; break; }
   const hmx = Math.max(1, ...cnt);
   const hist = `<div class="hist">${cnt.map((v, i) => { const lab = i === cnt.length - 1 ? "500+" : edges[i] + "–" + edges[i + 1]; return `<div${TT(lab + " ms", v + " peers answered in " + lab + " ms")}>${v ? `<small>${v}</small>` : ""}<i style="height:${v / hmx * 100}%"></i><em>${i === cnt.length - 1 ? "500+" : edges[i]}</em></div>`; }).join("")}</div><div class="l-d" style="font-size:10px;text-align:right">round-trip time, ms</div>`;
-  put(el, `<div id="insBox">${window.insHTML || ""}</div>
-  <h3 class="sect">AT A GLANCE</h3><p class="sd">${n.torrent.name ? "Torrent: " + esc(n.torrent.name) : "All active torrents"} · hover any number or underlined label for what it means.</p>
+  put(el, `<h3 class="sect" style="margin-top:0">AT A GLANCE</h3><p class="sd">${n.torrent.name ? "Torrent: " + esc(n.torrent.name) : "All active torrents"} · hover any number or underlined label for what it means.</p>
   <div class="kpis">
-    ${kpi(fmtN(w.n), "PEERS CONNECTED", "Peers connected right now for the torrent(s) you're looking at.")}
+    ${kpi(fmtR(tr.dl), "DOWNLOAD NOW", "Total download speed across all torrents.")}
+    ${kpi(fmtR(tr.ul), "UPLOAD NOW", "Total upload speed across all torrents.")}
+    ${kpi(q.global_ratio ?? "—", "ALL-TIME RATIO", "Everything you've uploaded divided by everything you've downloaded, all-time.")}
+    ${kpi(fmtN(w.n), "PEERS CONNECTED", "Peers connected right now, for the torrents you picked in the bar at the top.")}
     ${kpi(fmtN(sec.countries), "COUNTRIES", "Countries those peers are in right now.")}
     ${kpi(enc == null ? "—" : Math.round(enc * 100) + "%", "ENCRYPTED", "Share of connected peers using BitTorrent encryption (full stream or handshake).", [["flag", "enc"]])}
     ${kpi(w.ping_p50 != null ? w.ping_p50 + " ms" : "—", "MEDIAN PING", "Half the peers that answered a ping did so faster than this.")}
     ${kpi(km(w.dist_p50), "MEDIAN DISTANCE", "Half the peers are closer to you than this.")}
-    ${kpi(fmtR(tr.dl), "DOWNLOAD NOW", "Total download speed across all torrents.")}
-    ${kpi(fmtR(tr.ul), "UPLOAD NOW", "Total upload speed across all torrents.")}
-    ${kpi(q.global_ratio ?? "—", "ALL-TIME RATIO", "Everything you've uploaded divided by everything you've downloaded, all-time.")}
   </div>
+  <h3 class="sect">TRAFFIC</h3><p class="sd">Total speed over the last 3 minutes and lifetime counters from qBittorrent.</p>
+  <div class="ngrid">
+    <div class="np"><h4>◆ THROUGHPUT<span class="r l-d">last 3 min</span></h4><div class="lg"><span><i style="background:#4fc3f7"></i>download</span><span><i style="background:#ff8a65"></i>upload</span></div><canvas id="thrSpark"></canvas></div>
+    <div class="np"><h4>◆ TOTALS</h4>${kv([["this session ↓ / ↑", `${fmtB(q.dl_info_data)} / ${fmtB(q.up_info_data)}`, "Since qBittorrent last started."], ["all-time ↓ / ↑", `${fmtB(q.alltime_dl)} / ${fmtB(q.alltime_ul)}`, "qBittorrent's lifetime counters."], ["all-time ratio", q.global_ratio, "Uploaded ÷ downloaded, all-time."], ["wasted this session", fmtB(q.total_wasted_session), "Data thrown away: failed hash checks and duplicate pieces."]])}</div>
+  </div>
+  ${n.torrent.name ? `<h3 class="sect">THIS TORRENT</h3><div class="ngrid"><div class="np"><h4>◆ TORRENT INTERNALS</h4>${kv([["name", esc(n.torrent.name)], ["piece size", fmtB(tp.piece_size), "Torrents are split into pieces of this size; each is hash-checked."], ["pieces", `${fmtN(tp.pieces_have)} / ${fmtN(tp.pieces_num)}`, "Pieces you have / total."], ["wasted", fmtB(tp.total_wasted), "Data discarded for this torrent."],
+      ["created by", esc(tp.created_by)], ["created", fmtDT(tp.creation_date)], ["added", fmtDT(tp.addition_date)], ["time active", fmtDur(tp.time_elapsed)], ["seeding time", fmtDur(tp.seeding_time)],
+      ["connections", `${tp.nb_connections ?? "—"} / ${lim(tp.nb_connections_limit)}`, "Open / allowed connections for this torrent."], ["swarm seeds / peers", `${fmtN(tp.seeds_total)} / ${fmtN(tp.peers_total)}`, "The whole swarm as reported by trackers, not just your connections."], ["share ratio", tp.share_ratio != null ? (+tp.share_ratio).toFixed(3) : "—"],
+      ["next announce", fmtDur(tp.reannounce), "When qBittorrent next asks the trackers for peers."], ["private", tp.is_private == null ? "—" : tp.is_private ? "yes" : "no", "Private torrents disable DHT, PeX and LSD."], ["comment", esc(tp.comment)]])}</div>
+  <div class="np"><h4>◆ TRACKERS<span class="r l-d">passkeys hidden</span></h4>${n.torrent.trackers.map((t) => `<div style="margin:5px 0"><div class="l-w" style="word-break:break-all">${esc(t.url)}</div><div class="l-d">${TRS[t.status] || t.status} · ${t.peers ?? 0} peers${t.seeds != null && t.seeds >= 0 ? ` · ${t.seeds} seeds · ${t.leeches} leeches` : ""}${t.msg ? " · <span class='l-p'>" + esc(t.msg) + "</span>" : ""}</div></div>`).join("") || "<div class='l-d'>none</div>"}</div></div>` : ""}
+  <div id="insBox">${window.insHTML || ""}</div>
   <h3 class="sect">THE SWARM</h3><p class="sd">How you're connected to the peers, how you found them and who's trading with whom.</p>
   <div class="ngrid">
-    <div class="np"><h4>◆ CONNECTION MIX<span class="r l-d">${w.n} peers</span></h4><p class="sub">Transport, IP version and who dialled whom.</p>
-      ${bars("mix", [["TCP", w.tcp], ["µTP (UDP)", w.utp], ["IPv4", w.v4], ["IPv6", w.v6], ["inbound", w.inc], ["outbound", w.n - w.inc]], { "TCP": GL.TCP[1], "µTP (UDP)": GL.UTP[1], "IPv6": GL.IPV6[1], "IPv4": "Connected over classic IPv4.", inbound: GL.IN[1], outbound: GL.OUT[1] }, (k) => [["flag", { "TCP": "tcp", "µTP (UDP)": "utp", IPv4: "v4", IPv6: "v6", inbound: "in", outbound: "out" }[k]]])}</div>
-    <div class="np"><h4>◆ HOW PEERS WERE FOUND</h4><p class="sub">Where each connected peer came from.</p>${bars("src", Object.entries(w.src || {}).sort((a, b) => b[1] - a[1]), SRC_DESC, (k) => [["src", k]])}</div>
     <div class="np"><h4>◆ WHO'S TRADING</h4><p class="sub">BitTorrent choke / interest state of each connection.</p>
       ${bars("states", Object.entries(w.states || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => [STATES[k] ? STATES[k][0] : k, v]), (k) => { const s = Object.values(STATES).find((x) => x[0] === k); return s && s[1]; })}</div>
     <div class="np"><h4>◆ PEER COMPLETENESS</h4><p class="sub">Seeds have the whole torrent; leechers are still downloading.</p>
       ${bars("seeds", [["seeds", w.seeds], ["leechers", w.n - w.seeds]], { seeds: GL.SEED[1], leechers: "Still downloading: they need pieces." }, (k) => [["flag", k === "seeds" ? "seed" : "leech"]])}
       ${kv([["average peer progress", pct(w.avg_pg), "Mean of how much of the torrent each connected peer has."], ["top 10 peers' share of your download", pct(w.top10), "How much of your current download speed comes from your 10 fastest peers."], ["Gini (download inequality)", w.gini, "0 = every peer sends you the same amount, 1 = one peer sends everything."]])}</div>
+    <div class="np"><h4>◆ CONNECTION MIX<span class="r l-d">${w.n} peers</span></h4><p class="sub">Transport, IP version and who dialled whom.</p>
+      ${bars("mix", [["TCP", w.tcp], ["µTP (UDP)", w.utp], ["IPv4", w.v4], ["IPv6", w.v6], ["inbound", w.inc], ["outbound", w.n - w.inc]], { "TCP": GL.TCP[1], "µTP (UDP)": GL.UTP[1], "IPv6": GL.IPV6[1], "IPv4": "Connected over classic IPv4.", inbound: GL.IN[1], outbound: GL.OUT[1] }, (k) => [["flag", { "TCP": "tcp", "µTP (UDP)": "utp", IPv4: "v4", IPv6: "v6", inbound: "in", outbound: "out" }[k]]], w.n)}</div>
+    <div class="np"><h4>◆ HOW PEERS WERE FOUND</h4><p class="sub">Where each connected peer came from.</p>${bars("src", Object.entries(w.src || {}).sort((a, b) => b[1] - a[1]), SRC_DESC, (k) => [["src", k]])}</div>
     <div class="np"><h4>◆ CHURN<span class="r l-d">last 5 min</span></h4><p class="sub">How fast connections come and go.</p>
       ${kv([["connects / min", w.conn_min, "New peer connections per minute, averaged over 5 minutes."], ["disconnects / min", w.disc_min, "Closed connections per minute, averaged over 5 minutes."], ["session length (median)", fmtDur(w.sess_p50), "Half of closed connections lasted less than this."], ["session length (90th %)", fmtDur(w.sess_p90), "90% of closed connections lasted less than this."]])}</div>
   </div>
   <h3 class="sect">WHO THEY ARE</h3><p class="sd">Operating systems, programs, networks and ports. Drag the thin line in a list to make the labels wider.</p>
   <div class="ngrid">
+    <div class="np"><h4>◆ CLIENTS<span class="r l-d">name + version</span></h4><p class="sub">The torrent program each peer reports.</p>${bars("clients", w.clients, null, (k) => [["cl", k]], w.n)}</div>
+    <div class="np"><h4>◆ NETWORKS<span class="r l-d">top ASNs</span></h4><p class="sub">Autonomous systems: the ISP or company that owns each peer's IP block.</p>${bars("asn", w.asn, null, (k) => [["asn", k]], w.n)}</div>
     <div class="np"><h4>◆ OS FINGERPRINT<span class="r l-d">${(w.os || []).reduce((a, x) => a + x[1], 0)} peers</span></h4><p class="sub">Initial TTL of the ping reply (64 Unix-like, 128 Windows, 255 devices) combined with the client program and network type. A guess: hover a row for how it's made. ${w.os_none ? w.os_none + " peers didn't answer a ping." : ""}</p>
       ${bars("os", w.os || [], OS_DESC, (k) => [["os", k]])}</div>
-    <div class="np"><h4>◆ CLIENTS<span class="r l-d">name + version</span></h4><p class="sub">The torrent program each peer reports.</p>${bars("clients", w.clients, null, (k) => [["cl", k]])}</div>
-    <div class="np"><h4>◆ NETWORKS<span class="r l-d">top ASNs</span></h4><p class="sub">Autonomous systems: the ISP or company that owns each peer's IP block.</p>${bars("asn", w.asn, null, (k) => [["asn", k]])}</div>
-    <div class="np"><h4>◆ LISTENING PORTS</h4><p class="sub">The port each peer listens on. 6881–6889 is the old default range.</p>${bars("ports", (w.ports || []).map(([p, c]) => [String(p), c]), null, (k) => [["port", k]])}
+    <div class="np"><h4>◆ LISTENING PORTS</h4><p class="sub">The port each peer listens on. 6881–6889 is the old default range.</p>${bars("ports", (w.ports || []).map(([p, c]) => [String(p), c]), null, (k) => [["port", k]], w.n)}
       ${kv([["peers on 6881–6889", w.bt_ports, "Peers still using the classic BitTorrent ports, which ISPs throttle more often."]])}</div>
   </div>
   <h3 class="sect">DISTANCE &amp; LATENCY</h3><p class="sd">How far away the peers are and how close their ping gets to the speed of light.</p>
@@ -1958,13 +1984,15 @@ function renderNerds(n) {
       ${bars("dist", ["<500", "500–2k", "2k–5k", "5k–10k", ">10k"].map((k) => [k + " km", (w.dist_bins || {})[k] || 0]), null, (k) => [["dist", k]])}
       ${kv([["median", km(w.dist_p50), "Half the peers are closer than this."], ["farthest", km(w.dist_max), "The most distant connected peer."]])}</div>
   </div>
-  <h3 class="sect">TRAFFIC</h3><p class="sd">Total speed over the last 3 minutes and lifetime counters from qBittorrent.</p>
+  <h3 class="sect">UNDER THE HOOD</h3><p class="sd">qBittorrent's internals and settings, then Seed the World's own engine and the lookups it does.</p>
   <div class="ngrid">
-    <div class="np"><h4>◆ THROUGHPUT<span class="r l-d">last 3 min</span></h4><div class="lg"><span><i style="background:#4fc3f7"></i>download</span><span><i style="background:#ff8a65"></i>upload</span></div><canvas id="thrSpark"></canvas>
-      ${kv([["this session ↓ / ↑", `${fmtB(q.dl_info_data)} / ${fmtB(q.up_info_data)}`, "Since qBittorrent last started."], ["all-time ↓ / ↑", `${fmtB(q.alltime_dl)} / ${fmtB(q.alltime_ul)}`, "qBittorrent's lifetime counters."], ["all-time ratio", q.global_ratio, "Uploaded ÷ downloaded, all-time."], ["wasted this session", fmtB(q.total_wasted_session), "Data thrown away: failed hash checks and duplicate pieces."]])}</div>
-  </div>
-  <h3 class="sect">UNDER THE HOOD</h3><p class="sd">Seed the World's own engine, the lookups it does, and qBittorrent's internals and settings.</p>
-  <div class="ngrid">
+    <div class="np"><h4>◆ qBITTORRENT</h4>${kv([["version", esc(q.version)], ["Web API", esc(q.api)], ["connection", esc(q.connection_status), "connected = reachable from outside; firewalled = incoming connections can't reach you."], ["DHT nodes", fmtN(q.dht_nodes), "Other clients in your DHT routing table."],
+      ["peer connections", fmtN(q.total_peer_connections), "Open connections across all torrents."], ["queued disk jobs", q.queued_io_jobs, "Disk reads/writes waiting. High = your drive is the bottleneck."], ["read cache hits", q.read_cache_hits != null ? q.read_cache_hits + "%" : "—", "Pieces served from memory instead of disk."],
+      ["read / write overload", `${q.read_cache_overload ?? "—"}% / ${q.write_cache_overload ?? "—"}%`, "How often the disk cache was full."], ["average disk queue time", q.average_time_queue != null ? q.average_time_queue + " ms" : "—", "How long a disk job waits."],
+      ["buffers", fmtB(q.total_buffers_size), "Memory used for disk buffers."], ["free disk", fmtB(q.free_space_on_disk), "Space left on the download drive."], ["speed limits ↓ / ↑", `${q.dl_rate_limit ? fmtR(q.dl_rate_limit) : "∞"} / ${q.up_rate_limit ? fmtR(q.up_rate_limit) : "∞"}`, "Global limits set in qBittorrent."], ["alternative speed limits", yes(q.use_alt_speed_limits), "The turtle button in qBittorrent."]])}</div>
+    <div class="np"><h4>◆ qBITTORRENT SETTINGS</h4>${kv([["encryption", ["allow / prefer", "REQUIRED", "disabled"][pr.encryption] || "—", "qBittorrent → Options → BitTorrent → Encryption mode. See the Security tab."], ["anonymous mode", yes(pr.anonymous_mode), "Hides client name and version from peers."], ["UPnP / NAT-PMP", yes(pr.upnp), "Lets qBittorrent open a port on your router automatically."],
+      ["DHT / PeX / LSD", `${yes(pr.dht)} / ${yes(pr.pex)} / ${yes(pr.lsd)}`, "The three tracker-less ways to find peers."], ["listen port", pr.listen_port, "The port peers connect to you on."], ["bound interface", esc(pr.current_network_interface || "any"), "The only network adapter qBittorrent may use. Should be your VPN."],
+      ["max connections", `${lim(pr.max_connec)} (per torrent: ${lim(pr.max_connec_per_torrent)})`, "Connection limits."]])}</div>
     <div class="np"><h4>◆ SEED THE WORLD ENGINE</h4>${kv([["uptime", fmtDur(e.uptime), "How long Seed the World has been running."], ["poll ticks", fmtN(e.ticks), "Seed the World asks qBittorrent for updates once a second; this counts those rounds."], ["average tick", e.tick_ms != null ? e.tick_ms + " ms" : "—", "Time one polling round takes."],
       ["API calls", fmtN(e.api_calls), "Requests sent to qBittorrent's Web API."], ["API data read", fmtB(e.api_bytes), "Bytes received from the Web API."], ["API latency median / 95th %", e.api_p50 != null ? `${e.api_p50} / ${e.api_p95} ms` : "—", "How fast qBittorrent answers."],
       ["maindata rid", fmtN(e.md_rid), "qBittorrent's update counter: it only sends what changed since this number."], ["torrents tracked", e.tracked_torrents, "Torrents whose peer lists Seed the World follows."], ["events logged", fmtN(e.events), "Lines printed to the console log."],
@@ -1973,21 +2001,8 @@ function renderNerds(n) {
       ["geo ok / failed", `${fmtN(e.geo_ok)} / ${fmtN(e.geo_fail)}`, "Lookups that returned a location / didn't."], ["cache hits", fmtN(e.geo_hits), "Lookups answered from the cache."], ["batches sent", fmtN(e.geo_batches), "Requests to ip-api.com (up to 100 IPs each)."],
       ["rate limit left", e.geo_remaining == null ? "—" : e.geo_remaining + " / min", "ip-api.com allows 15 batches a minute."], ["reverse DNS ok / none", `${fmtN(e.rdns_ok)} / ${fmtN(e.rdns_fail)}`, "IPs that have / don't have a hostname."],
       ["pings sent", fmtN(e.pings), "Each peer is pinged when it connects and every 60 s after."], ["ICMP / TCP / timeout", `${fmtN(e.ping_icmp)} / ${fmtN(e.ping_tcp)} / ${fmtN(e.ping_timeout)}`, "ICMP = normal ping. TCP = timed connect when ICMP is blocked. Timeout = no answer."]])}</div>
-    <div class="np"><h4>◆ qBITTORRENT</h4>${kv([["version", esc(q.version)], ["Web API", esc(q.api)], ["connection", esc(q.connection_status), "connected = reachable from outside; firewalled = incoming connections can't reach you."], ["DHT nodes", fmtN(q.dht_nodes), "Other clients in your DHT routing table."],
-      ["peer connections", fmtN(q.total_peer_connections), "Open connections across all torrents."], ["queued disk jobs", q.queued_io_jobs, "Disk reads/writes waiting. High = your drive is the bottleneck."], ["read cache hits", q.read_cache_hits != null ? q.read_cache_hits + "%" : "—", "Pieces served from memory instead of disk."],
-      ["read / write overload", `${q.read_cache_overload ?? "—"}% / ${q.write_cache_overload ?? "—"}%`, "How often the disk cache was full."], ["average disk queue time", q.average_time_queue != null ? q.average_time_queue + " ms" : "—", "How long a disk job waits."],
-      ["buffers", fmtB(q.total_buffers_size), "Memory used for disk buffers."], ["free disk", fmtB(q.free_space_on_disk), "Space left on the download drive."], ["speed limits ↓ / ↑", `${q.dl_rate_limit ? fmtR(q.dl_rate_limit) : "∞"} / ${q.up_rate_limit ? fmtR(q.up_rate_limit) : "∞"}`, "Global limits set in qBittorrent."], ["alternative speed limits", yes(q.use_alt_speed_limits), "The turtle button in qBittorrent."]])}</div>
-    <div class="np"><h4>◆ SETTINGS</h4>${kv([["encryption", ["allow / prefer", "REQUIRED", "disabled"][pr.encryption] || "—", "qBittorrent → Options → BitTorrent → Encryption mode. See the Security tab."], ["anonymous mode", yes(pr.anonymous_mode), "Hides client name and version from peers."], ["UPnP / NAT-PMP", yes(pr.upnp), "Lets qBittorrent open a port on your router automatically."],
-      ["DHT / PeX / LSD", `${yes(pr.dht)} / ${yes(pr.pex)} / ${yes(pr.lsd)}`, "The three tracker-less ways to find peers."], ["listen port", pr.listen_port, "The port peers connect to you on."], ["bound interface", esc(pr.current_network_interface || "any"), "The only network adapter qBittorrent may use. Should be your VPN."],
-      ["max connections", `${pr.max_connec ?? "—"} (per torrent ${pr.max_connec_per_torrent ?? "—"})`, "Connection limits."]])}</div>
   </div>
-  <h3 class="sect">THIS TORRENT</h3>
-  ${n.torrent.name ? `<div class="ngrid"><div class="np"><h4>◆ TORRENT INTERNALS</h4>${kv([["name", esc(n.torrent.name)], ["piece size", fmtB(tp.piece_size), "Torrents are split into pieces of this size; each is hash-checked."], ["pieces", `${fmtN(tp.pieces_have)} / ${fmtN(tp.pieces_num)}`, "Pieces you have / total."], ["wasted", fmtB(tp.total_wasted), "Data discarded for this torrent."],
-      ["created by", esc(tp.created_by)], ["created", fmtDT(tp.creation_date)], ["added", fmtDT(tp.addition_date)], ["time active", fmtDur(tp.time_elapsed)], ["seeding time", fmtDur(tp.seeding_time)],
-      ["connections", `${tp.nb_connections ?? "—"} / ${tp.nb_connections_limit ?? "—"}`, "Open / allowed connections for this torrent."], ["swarm seeds / peers", `${fmtN(tp.seeds_total)} / ${fmtN(tp.peers_total)}`, "The whole swarm as reported by trackers, not just your connections."], ["share ratio", tp.share_ratio != null ? (+tp.share_ratio).toFixed(3) : "—"],
-      ["next announce", fmtDur(tp.reannounce), "When qBittorrent next asks the trackers for peers."], ["private", tp.is_private == null ? "—" : tp.is_private ? "yes" : "no", "Private torrents disable DHT, PeX and LSD."], ["comment", esc(tp.comment)]])}</div>
-  <div class="np"><h4>◆ TRACKERS<span class="r l-d">passkeys hidden</span></h4>${n.torrent.trackers.map((t) => `<div style="margin:5px 0"><div class="l-w" style="word-break:break-all">${esc(t.url)}</div><div class="l-d">${TRS[t.status] || t.status} · ${t.peers ?? 0} peers${t.seeds != null && t.seeds >= 0 ? ` · ${t.seeds} seeds · ${t.leeches} leeches` : ""}${t.msg ? " · <span class='l-p'>" + esc(t.msg) + "</span>" : ""}</div></div>`).join("") || "<div class='l-d'>none</div>"}</div></div>`
-    : `<div class="np"><div class="l-d">Pick a single torrent in the bar at the top to see its piece size, trackers and more.</div></div>`}`);
+  ${n.torrent.name ? "" : `<h3 class="sect">ONE TORRENT</h3><div class="np"><div class="l-d">Pick a single torrent in the bar at the top to see its piece size, trackers and more.</div></div>`}`);
   thrChart();
 }
 function thrChart() {
