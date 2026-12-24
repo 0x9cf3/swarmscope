@@ -85,7 +85,7 @@ function renderGuard() {
     <div class="toolbar" style="margin-top:8px"><input id="blUrl" data-keep placeholder="https://… list address" style="flex:1;min-width:0"><input id="blName" data-keep placeholder="name" style="width:110px"><button class="btn yel" data-bladd>ADD</button></div>
     ${sw("blauto", d.bl.auto_ban, "Ban blocklisted peers automatically", "Otherwise they only get a higher threat score.")}</div>
   <div class="card"><h4>◆ CRAWLER LIST<span class="r l-d">${d.crawl.asns.length} networks</span></h4>
-    <p class="sub">Networks (AS numbers) you don't trust. Peers on them get +30. With learning on, banning a watcher adds its network here. Remove anything that catches real seedboxes.</p>
+    <p class="sub">Networks (AS numbers) you don't trust. Peers on them get +30. With learning on, banning a watcher on a hosting network adds that network here. Remove anything that catches real seedboxes.</p>
     <div class="asns">${d.crawl.asns.map((a) => `<span class="xrc">${esc(a)} <button data-asdel="${esc(a)}" title="Remove">✕</button></span>`).join("") || `<span class="l-d" style="font-size:11.5px">Empty.</span>`}</div>
     <div class="toolbar" style="margin-top:8px"><input id="asIn" data-keep placeholder="AS12345" style="width:140px"><button class="btn" data-asadd>ADD</button></div>
     ${sw("aslearn", d.crawl.learn, "Learn from banned watchers", "")}</div>

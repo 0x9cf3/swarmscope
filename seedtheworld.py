@@ -52,7 +52,7 @@ import urllib.request
 import webbrowser
 from datetime import datetime, timedelta, timezone
 
-VERSION = "3.0.1"
+VERSION = "3.1.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 FROZEN = bool(getattr(sys, "frozen", False))  # running as SeedTheWorld.exe (PyInstaller)
 WEB = os.path.join(getattr(sys, "_MEIPASS", HERE), "web")
@@ -3566,6 +3566,10 @@ class Engine:
                           reason=("auto-ban: " if auto and not reason else "") + why)
         return len(recs)
 
+    def can_give(self, h):
+        """Until we have a bit of a torrent ourselves, a peer at 0% has nothing to take: that says nothing about it."""
+        return ((self.torrents.get(h) or {}).get("progress") or 0) > 0
+
     def security(self):
         with self.lock:
             peers = self.peer_views("all")
@@ -3578,11 +3582,13 @@ class Engine:
             idle_s = 60 if self.demo else 300
             watchers = []
             for p in peers:
+                if not self.demo and not is_public(p["ip"]):
+                    continue      # your own network, like in the rules
                 why = []
-                idle = not p["tdl"] and not p["tul"]
-                if idle and p["dc"] and p["pg"] == 0 and p["age"] >= idle_s:
+                sits = not p["tdl"] and not p["tul"] and p["pg"] == 0 and self.can_give(p["h"])
+                if sits and p["dc"] and p["age"] >= idle_s:
                     why.append("datacenter IP, has 0%% of the file and hasn't sent or taken a byte in %s" % fmt_dur(p["age"]))
-                elif idle and p["pg"] == 0 and p["age"] >= idle_s * 3:
+                elif sits and p["age"] >= idle_s * 3:
                     why.append("0%% of the file and no data either way for %s" % fmt_dur(p["age"]))
                 if ipc[p["ip"]] >= 3:
                     why.append("%d connections from this one IP" % ipc[p["ip"]])
@@ -3599,7 +3605,9 @@ class Engine:
             tl += [{"t": x["t"], "k": "ip", "level": "ok" if x["prot"] else "info" if x.get("out") else "alert", "msg": "public IP is now %s · %s%s" % (
                 x["ip"], x.get("isp") or "?", " (VPN)" if x["prot"] else " (this app only, around the VPN)" if x.get("out") else " (home network)")} for x in self.ip_hist]
             tl.sort(key=lambda x: -x["t"])
-            return {"sec": sec, "ks": self.ks.status(), "autoban": self.autoban, "bans": list(self.bans)[:60],
+            wr = self.plus.watch_rule() or dict(WATCH_RULE, on=False)
+            return {"sec": sec, "ks": self.ks.status(), "autoban": self.autoban,
+                    "autoban_w": {"on": bool(wr.get("on")), "dur": wr.get("dur") or 0}, "bans": list(self.bans)[:60],
                     "watchers": watchers[:40], "ip_hist": list(self.ip_hist), "timeline": tl[:60], "idle_s": idle_s,
                     "flagged": flagged, "plain_by_client": plain_cl.most_common(8), "enc_by_client": enc_cl.most_common(8),
                     "exposure": cc_exp, "demo": self.demo, "demo_vpn": getattr(self.src, "vpn_up", None),
@@ -3646,6 +3654,9 @@ class Engine:
             self.save_cfg()
             if self.autoban:
                 self.ban(self.flagged_keys(), auto=True)
+            return {"ok": True}
+        if a == "autoban_watch":
+            self.plus.set_watch_rule(bool(d.get("on")))
             return {"ok": True}
         with self.lock:
             if a == "ks":
@@ -3873,7 +3884,9 @@ DEFAULT_RULES = [
     {"id": "r3", "name": "Fake seeds", "on": False, "all": [{"f": "liar"}], "act": "ban", "dur": 0},
     {"id": "r4", "name": "Idle datacenter watchers", "on": False, "all": [{"f": "watcher"}, {"f": "dc"}], "act": "ban",
      "dur": 7 * DAY},
+    {"id": "watchers", "name": "Auto-ban watchers", "on": False, "all": [{"f": "watcher"}], "act": "ban", "dur": 7 * DAY},
 ]
+WATCH_RULE = DEFAULT_RULES[-1]      # also a switch in the Security tab
 TRK_BAD = (4, 5, 6)      # not working, tracker error, unreachable (qBittorrent 5.1 reports all three as 4)
 PLUS_DEFAULTS = {
     "rules": DEFAULT_RULES, "bl": {"subs": [], "auto_ban": False}, "crawl": {"asns": [], "learn": True},
@@ -4008,6 +4021,10 @@ class Plus:
         self.cfg = _merge(PLUS_DEFAULTS, eng.cfg.get("plus"))
         for sec in SECTIONS:
             self.cfg[sec] = clean_section(sec, self.cfg[sec])
+        if not self.cfg.get("watch_rule"):      # settings from before 3.1 don't have it yet; once deleted, it stays deleted
+            self.cfg["watch_rule"] = True
+            if not self.watch_rule():
+                self.cfg["rules"].append(json.loads(json.dumps(WATCH_RULE)))
         self.secret = {k: unseal(self.cfg["alerts"].get(k + "_s", "")) for k in SECRET_KEYS}
         self.path = None if self.demo else os.path.join(data_dir(), "plus.json")
         d = load_json(self.path, {}, keep=True) if self.path else {}
@@ -4182,10 +4199,11 @@ class Plus:
             elif c.get("back"):
                 s += 30; why.append("its progress went backwards (it lied about what it has)"); tags.append("liar")
             idle = not p["tdl"] and not p["tul"]
-            if idle and p["dc"] and p["pg"] == 0 and p["age"] >= idle_s:
+            sits = idle and p["pg"] == 0 and e.can_give(p["h"])
+            if sits and p["dc"] and p["age"] >= idle_s:
                 s += 35; why.append("datacenter IP with 0%% that hasn't traded a byte in %s" % fmt_dur(p["age"]))
                 tags.append("watcher")
-            elif idle and p["pg"] == 0 and p["age"] >= idle_s * 3:
+            elif sits and p["age"] >= idle_s * 3:
                 s += 20; why.append("0%% and no data either way for %s" % fmt_dur(p["age"])); tags.append("watcher")
             if ipc[p["ip"]] >= 3:
                 s += 15; why.append("%d connections from one IP" % ipc[p["ip"]])
@@ -4237,6 +4255,21 @@ class Plus:
         except (TypeError, ValueError):
             return False
         return False
+
+    def watch_rule(self):
+        return next((r for r in self.cfg["rules"] if r.get("id") == WATCH_RULE["id"]), None)
+
+    def set_watch_rule(self, on):
+        """The Auto-ban watchers switch in the Security tab: the same rule as in the Guard tab."""
+        with self.lock:
+            r = self.watch_rule()
+            if not r:
+                r = json.loads(json.dumps(WATCH_RULE))
+                self.cfg["rules"] = self.cfg["rules"] + [r]
+            r["on"] = on
+        self.note("auto-ban of watchers " + ("ON" if on else "off"))
+        self.save_cfg()
+        self.timers["rules"] = 0      # don't wait for the next round
 
     def matches(self, rule, peers):
         conds = [c for c in rule.get("all") or [] if c.get("f") in RULE_FIELDS]
@@ -4292,7 +4325,8 @@ class Plus:
             if "watcher" in sc["tags"]:
                 a._bump("bans_watch", a.vals.get("bans_watch", 0) + 1)
                 asn = (pv.get("asn") or "").split(" ")[0].upper()
-                if self.cfg["crawl"].get("learn") and asn.startswith("AS") and asn not in self.cfg["crawl"]["asns"]:
+                # only hosting networks: one odd peer at home must not put its whole internet provider on the list
+                if self.cfg["crawl"].get("learn") and pv.get("dc") and asn.startswith("AS") and asn not in self.cfg["crawl"]["asns"]:
                     self.cfg["crawl"]["asns"].append(asn)
                     self.log.appendleft({"t": now(), "msg": "crawler list: learned %s from a banned watcher" % asn})
             if "fake" in sc["tags"] or "liar" in sc["tags"]:

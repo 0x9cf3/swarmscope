@@ -117,8 +117,9 @@ Every connected peer gets a **threat score from 0 to 100**, and each point has a
 On top of the scores:
 
 - **Rules:** ban peers that match conditions you choose, permanently or for an hour, a day, a week or a month. You can combine 16 conditions: threat score, fake client, fake seed, watcher, leech, blocklist, crawler list, datacenter, VPN, plaintext, idle time, progress, client name, network name, country and port. Rules never touch your local network.
+- **Auto-ban watchers:** one switch in the Security tab (also a rule here) bans every peer that sits at 0% and never sends or takes data, for 7 days. Off until you turn it on.
 - **Blocklists:** subscribe to P2P, DAT, CIDR or `.gz` lists, refreshed daily, with IPv4 and IPv6.
-- **Crawler list:** networks you don't trust. With learning on, banning a watcher adds its network automatically.
+- **Crawler list:** networks you don't trust. With learning on, banning a watcher on a hosting network adds that network automatically.
 - **Ban list:** searchable, with reasons, notes, expiry times, export and import. Temporary bans lift themselves.
 - **One click from anywhere:** ban a peer from its details panel or from the Security view's live threats column.
 

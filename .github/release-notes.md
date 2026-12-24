@@ -2,10 +2,12 @@
 
 SwarmScope is now called **Seed the World**. Quit SwarmScope from its tray icon first, then start this one: your achievements, countries, bans, rules and settings carry over.
 
-### New in 3.0.1
-- The Threats list in the Security tab had a bright white scrollbar, and text boxes had a white corner. Both are dark now, like everything else.
+### New in 3.1.0
+- **Auto-ban watchers:** a new switch in the Security tab, under Watchers. Peers that sit at 0% and never send or take data are banned for 7 days. It's off until you turn it on, and it's also a rule in the Guard tab, where you can change it.
+- Peers aren't called watchers anymore while you have 0% of that torrent yourself: there's nothing they could take from you yet. Devices on your own network aren't either.
+- The crawler list only learns hosting networks now. Before, banning a watcher on a home connection put its whole internet provider on the list.
 
-Already on 3.0.0? Click **Update** in the app and it installs itself. On 2.3.x or older, download it below once.
+Already on 3.0.0 or newer? Click **Update** in the app and it installs itself. On 2.3.x or older, download it below once.
 
 ### Download
 **`SeedTheWorld.exe`** below: one file, nothing to install. Double-click it and the dashboard opens in its own window, with a globe icon in the system tray.
